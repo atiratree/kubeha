@@ -9,3 +9,10 @@ kcm_scheduler_with_ha_apiserver_connection: false
 
 k8s_version: "1.29.7"
 force_upgrade_downgrade: false
+
+# lifecycle/renew-certificates.yml
+# recreate kubelet client certificates even when they are not expired
+force_kubelet_client_cert_recreation: false
+# validity of the recreated kubelet client certificates (e.g. "20m"), empty uses the kubeadm default (1 year)
+# the kubelet requests a new certificate via CSR at 70-90% of the validity
+kubelet_client_cert_validity_period: ""

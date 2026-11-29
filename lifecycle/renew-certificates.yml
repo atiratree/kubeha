@@ -1,0 +1,170 @@
+---
+# https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/
+# https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-certs/
+- import_playbook: start.yml
+# Certificates are renewed on all masters at once. kubeadm certs renew uses the local CA and works offline.
+# When the certificates are already expired, etcd cannot reach quorum until the etcd peer certificates of the majority of masters are renewed.
+- name: Renew control-plane certificates
+  hosts: masters
+  vars_files:
+    - ../vars.yaml
+  tasks:
+  - name: kubeadm certs check-expiration (before renewal)
+    command:
+      cmd: "kubeadm certs check-expiration"
+    register: out
+    changed_when: False
+  - debug: var=out.stdout_lines
+  # https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/#manual-certificate-renewal
+  # needs to be executed on all the control-plane nodes
+  - name: kubeadm certs renew all
+    command:
+      cmd: "kubeadm certs renew all"
+    register: out
+  - debug: var=out.stdout_lines
+# kubelet.conf is not renewed by kubeadm certs renew, kubelet rotates its client certificate automatically.
+# If the rotation failed (e.g. the cluster was shut down until the certificate expired), the certificate has to be recreated.
+# The kubelet does not start with an expired client certificate (the bootstrap kubeconfig is removed after kubeadm join),
+# so no static pods (control-plane) can run. The new kubelet.conf has to be created offline, without the apiserver.
+# https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/troubleshooting-kubeadm/#kubelet-client-cert
+- name: Recreate expired kubelet client certificates
+  hosts: masters:workers
+  vars_files:
+    - ../vars.yaml
+  vars:
+    node_name: "{{ inventory_hostname }}.kubeha.knet"
+    kubelet_pki_dir: "/var/lib/kubelet/pki"
+    # same naming as the kubelet uses for rotated certificates
+    kubelet_client_cert_file: "{{ kubelet_pki_dir }}/kubelet-client-{{ ansible_facts['date_time'].year }}-{{ ansible_facts['date_time'].month }}-{{ ansible_facts['date_time'].day }}-{{ ansible_facts['date_time'].hour }}-{{ ansible_facts['date_time'].minute }}-{{ ansible_facts['date_time'].second }}.pem"
+  tasks:
+  - name: Check if kubelet client certificate is expired
+    command:
+      cmd: "openssl x509 -checkend 0 -noout -in /var/lib/kubelet/pki/kubelet-client-current.pem"
+    register: kubelet_cert_check
+    changed_when: False
+    failed_when: False
+  - name: Kubelet client certificate status
+    debug:
+      msg: "{% if kubelet_cert_check.rc == 0 %}valid{% else %}expired or missing{% endif %}"
+  - block:
+      # signed offline by the local CA (/etc/kubernetes/pki/ca.key) of the first master, only the client certificate and key are used
+      - name: Generate new kubelet client certificate for {{ node_name }}
+        command:
+          cmd: "kubeadm kubeconfig user --org=system:nodes --client-name=system:node:{{ node_name }} {% if kubelet_client_cert_validity_period %}--validity-period={{ kubelet_client_cert_validity_period }}{% endif %}"
+        register: kubelet_client_kubeconfig
+        no_log: true
+        delegate_to: "{{ groups.masters[0] }}"
+      - name: Stop kubelet service
+        systemd:
+          name: kubelet
+          state: stopped
+      - name: Backup and remove old kubelet client certificates
+        shell: |
+          set -e
+          backup_dir="/root/kubelet-certs-backup-$(date +%Y%m%d%H%M%S)"
+          mkdir -p "${backup_dir}"
+          cp -a /etc/kubernetes/kubelet.conf "${backup_dir}/" || true
+          cp -a {{ kubelet_pki_dir }}/kubelet-client* "${backup_dir}/" || true
+          rm -f {{ kubelet_pki_dir }}/kubelet-client*
+      - name: Install new kubelet client certificate ({{ kubelet_client_cert_file }})
+        vars:
+          kubelet_client_user: "{{ (kubelet_client_kubeconfig.stdout | from_yaml).users[0].user }}"
+        copy:
+          dest: "{{ kubelet_client_cert_file }}"
+          content: "{{ kubelet_client_user['client-certificate-data'] | b64decode }}{{ kubelet_client_user['client-key-data'] | b64decode }}"
+          mode: "0600"
+        no_log: true
+      - name: Point kubelet-client-current.pem to the new kubelet client certificate
+        file:
+          src: "{{ kubelet_client_cert_file }}"
+          dest: "{{ kubelet_pki_dir }}/kubelet-client-current.pem"
+          state: link
+    when: kubelet_cert_check.rc != 0 or force_kubelet_client_cert_recreation
+  # kubelet.conf should always reference the rotated kubelet client certificate instead of embedded data
+  # https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/#certificate-expiry-and-management
+  - name: Point kubelet.conf to the rotated kubelet client certificate
+    replace:
+      path: /etc/kubernetes/kubelet.conf
+      regexp: '^(\s*){{ item }}-data:.*$'
+      replace: '\1{{ item }}: {{ kubelet_pki_dir }}/kubelet-client-current.pem'
+    loop:
+      - client-certificate
+      - client-key
+    register: kubelet_conf_update
+  - name: Restart kubelet service
+    systemd:
+      name: kubelet
+      state: restarted
+      enabled: true
+    when: kubelet_cert_check.rc != 0 or force_kubelet_client_cert_recreation or kubelet_conf_update.changed
+  - name: Start kubelet service
+    systemd:
+      name: kubelet
+      state: started
+      enabled: true
+# The kubelet runs static pods from local manifests even when it cannot reach the apiserver.
+- name: Restart control-plane components
+  hosts: masters
+  serial: 1 # restart control-plane components one node at a time to keep etcd quorum and apiserver availability
+  vars_files:
+    - ../vars.yaml
+  tasks:
+  # static pods are managed by the local kubelet, so they are restarted by temporarily removing their manifests
+  - block:
+      - name: Temporarily move static pod manifests out of /etc/kubernetes/manifests to stop control-plane pods
+        shell: |
+          set -e
+          mkdir -p /etc/kubernetes/manifests-renew-certificates
+          mv /etc/kubernetes/manifests/*.yaml /etc/kubernetes/manifests-renew-certificates/
+      - name: Wait 30s (kubelet fileCheckFrequency) for kubelet to terminate control-plane pods
+        pause:
+          seconds: 30
+    always:
+      - name: Move static pod manifests back to /etc/kubernetes/manifests to start control-plane pods
+        shell: |
+          set -e
+          if ls /etc/kubernetes/manifests-renew-certificates/*.yaml > /dev/null 2>&1; then
+            mv /etc/kubernetes/manifests-renew-certificates/*.yaml /etc/kubernetes/manifests/
+          fi
+          rmdir /etc/kubernetes/manifests-renew-certificates
+- name: Wait for control-plane
+  hosts: masters
+  vars_files:
+    - ../vars.yaml
+  tasks:
+  - name: Wait for apiserver to become ready
+    uri:
+      url: "https://{{ hostvars[inventory_hostname]['ansible_host'] }}:{{ apiserver_port_backend }}/readyz"
+      validate_certs: false
+    register: readyz
+    until: readyz.status == 200
+    retries: 12
+    delay: 5
+  - name: kubeadm certs check-expiration (after renewal)
+    command:
+      cmd: "kubeadm certs check-expiration"
+    register: out
+    changed_when: False
+  - debug: var=out.stdout_lines
+  - name: copy renewed KUBECONFIG to local ./auth
+    fetch:
+      src: /etc/kubernetes/admin.conf
+      dest: ../auth/kubeconfig
+      flat: true
+    when: inventory_hostname == groups.masters[0]
+# The kubelet rotates the recreated client certificate automatically before it expires.
+- name: Wait for nodes with recreated kubelet client certificates
+  hosts: masters:workers
+  vars_files:
+    - ../vars.yaml
+  vars:
+    node_name: "{{ inventory_hostname }}.kubeha.knet"
+  tasks:
+  - name: Wait for node {{ node_name }} to become Ready
+    command:
+      cmd: "kubectl wait --kubeconfig=/etc/kubernetes/admin.conf --for=condition=Ready --timeout=5m node/{{ node_name }}"
+    register: out
+    delegate_to: "{{ groups.masters[0] }}"
+    when: kubelet_cert_check.rc != 0 or force_kubelet_client_cert_recreation
+  - debug: var=out.stdout_lines
+    when: kubelet_cert_check.rc != 0 or force_kubelet_client_cert_recreation
