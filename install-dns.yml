@@ -12,7 +12,7 @@
   hosts: dns
   gather_facts: yes
   vars:
-    main_interface: "{{ ansible_interfaces | select('match', '^en') | first }}"
+    main_interface: "{{ ansible_facts['interfaces'] | select('match', '^en') | first }}"
   tasks:
     - name: Wait 120 seconds for a host to come up
       wait_for_connection:

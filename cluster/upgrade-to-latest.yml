@@ -14,7 +14,7 @@
         copy:
           src: "../auth/kubeconfig"
           dest: "/etc/kubernetes/admin.conf"
-        when: ansible_hostname in groups.workers
+        when: ansible_facts['hostname'] in groups.workers
       - name: kubectl drain --ignore-daemonsets --timeout=5m
         command:
           cmd: "kubectl drain --kubeconfig=/etc/kubernetes/admin.conf --ignore-daemonsets --delete-emptydir-data --force --timeout=5m {{ inventory_hostname }}.kubeha.knet"
@@ -86,4 +86,4 @@
         file:
           path: "/etc/kubernetes/admin.conf"
           state: absent
-        when: ansible_hostname in groups.workers
+        when: ansible_facts['hostname'] in groups.workers

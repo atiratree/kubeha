@@ -18,8 +18,8 @@
         mac_addresses: >-
           {%- set results = [] -%}
           {%- for host in ansible_play_hosts -%}
-          {%-   for iface in hostvars[host].ansible_interfaces | reject('equalto', 'lo') -%}
-          {%-     set results = results.append(hostvars[host].ansible_facts[iface].macaddress) -%}
+          {%-   for iface in hostvars[host].ansible_facts['interfaces'] | reject('equalto', 'lo') -%}
+          {%-     set results = results.append(hostvars[host].ansible_facts[iface]['macaddress']) -%}
           {%-   endfor -%}
           {%- endfor -%}
           {{ results }}
@@ -32,7 +32,7 @@
 - name: Change settings for system requirements
   hosts: masters:workers
   vars:
-    main_interface: "{{ ansible_interfaces | select('match', '^en') | first }}"
+    main_interface: "{{ ansible_facts['interfaces'] | select('match', '^en') | first }}"
     dns_ips: "{{ groups.dns | map('extract', hostvars, 'ansible_host') }}"
   tasks:
   - name: Set a hostname
@@ -106,7 +106,7 @@
   vars_files:
     - vars.yaml
   vars:
-    main_interface: "{{ ansible_interfaces | select('match', '^en') | first }}"
+    main_interface: "{{ ansible_facts['interfaces'] | select('match', '^en') | first }}"
     vrrp_instance_state: "{% if inventory_hostname == groups.masters[0] %}MASTER{% else %}BACKUP{% endif %}" # initially always make the master-1 the MASTER
     vrrp_instance_priority: "101" # same priority for MASTER and BACKUP, so they do not switch back
     vrrp_instance_vip_address: "{{ hostvars['api-kube']['ansible_host'] }}"
@@ -374,6 +374,6 @@
       path: /root/.bashrc
       regexp: '^export KUBECONFIG='
       line: 'export KUBECONFIG=/etc/kubernetes/admin.conf'
-    when: ansible_hostname in groups.masters
+    when: ansible_facts['hostname'] in groups.masters
 # install kubernetes with kubeadm
 - import_playbook: cluster/install.yml
