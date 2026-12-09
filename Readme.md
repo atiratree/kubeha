@@ -13,14 +13,14 @@ $\color{RedOrange}{Tested\ with\ Fedora\ 45\ guest\ VMs.}$
 3. Create `kubeha` network with `ansible-playbook base/network-init.yml`
 4. Prepare the base VM
    1. Install fedora or fedora rawhide and name it fedora-base. Select `kubeha` network as the source of the VM's NIC.
-   2. Input the base VM name and IP address into `hosts` file
+   2. Input the base VM name into `hosts` file and fill in its IP address with `ansible-playbook base/update-hosts.yml -e vms=fedora-base`
    3. Start the base VM and create ssh keys: `ansible-playbook base/base-vm-start.yml`
    4. Enable sshd and permit root ssh access to the VM.
    5. Copy the public key into the VM: `ssh-copy-id -o "StrictHostKeyChecking=no" -o "UserKnownHostsFile=/dev/null" -i auth/id_rsa root@${BASE_VM_IP}`
    6. Prepare the base VM and turn it off: `ansible-playbook base/base-vm-prepare.yml`
 5. Clone fedora-base into as many masters and workers as desired via `virt-manager`.
-6. Start all the VMs to obtain generated IP addresses.
-7. Insert the VM names and IP addresses into the `hosts` file.
+6. Insert the VM names into the `hosts` file.
+7. Start all the VMs and fill in their generated IP addresses into the `hosts` file with `ansible-playbook base/update-hosts.yml`
 8. Optionally regenerate ssh host keys in all the VMs: `rm /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart sshd`. Then remove the stale entries from `~/.ssh/known_hosts` (`ssh-keygen -R ${VM_IP}`) and prefix the next ansible command with `ANSIBLE_HOST_KEY_CHECKING=False` to add the new host keys and avoid `Host key verification failed.`
 9. Inspect vars.yaml for any customization (e.g. `k8s_install_minor_version`).
 10. Install the DNS servers: `ansible-playbook install-dns.yml`

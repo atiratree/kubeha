@@ -1,0 +1,37 @@
+---
+# Starts the VMs from the inventory, waits for their DHCP leases in the kubeha network
+# and writes the obtained IP addresses into the inventory (hosts) file.
+# usage:
+#   ansible-playbook base/update-hosts.yml               # dns, masters and workers
+#   ansible-playbook base/update-hosts.yml -e vms=base   # base VM
+- name: Start VMs and update their IP addresses in the hosts file
+  hosts: "{{ vms | default('dns:masters:workers') }}"
+  gather_facts: no
+  vars:
+    libvirt_uri: qemu:///system
+  tasks:
+    - name: Start VM
+      community.libvirt.virt:
+        name: "{{ inventory_hostname }}"
+        state: running
+        uri: "{{ libvirt_uri }}"
+      delegate_to: localhost
+    - name: Wait for an IP address from the DHCP lease
+      command:
+        cmd: "virsh -c {{ libvirt_uri }} domifaddr {{ inventory_hostname }} --source lease"
+      register: domifaddr
+      until: domifaddr.stdout is search('ipv4')
+      retries: 60
+      delay: 5
+      changed_when: false
+      check_mode: false
+      delegate_to: localhost
+    - name: Update IP address in the hosts file
+      vars:
+        vm_ip: "{{ domifaddr.stdout | regex_search('ipv4\\s+([0-9.]+)/', '\\1') | first }}"
+      lineinfile:
+        path: "{{ inventory_file }}"
+        regexp: '^{{ inventory_hostname }}\s'
+        line: "{{ inventory_hostname }} ansible_host={{ vm_ip }}"
+      throttle: 1 # do not edit the hosts file in parallel
+      delegate_to: localhost
