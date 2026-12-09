@@ -27,7 +27,7 @@
         msg: "mac addresses are not unique across all machines {{ mac_addresses }}"
       run_once: yes
       when: mac_addresses | unique | length != mac_addresses | length
-# https://www.server-world.info/en/note?os=Fedora_40&p=kubernetes&f=1
+# https://www.server-world.info/en/note?os=Fedora_45&p=kubernetes&f=1
 # https://kubernetes.io/docs/setup/production-environment/container-runtimes/
 - name: Change settings for system requirements
   hosts: masters:workers
@@ -55,15 +55,6 @@
     dnf:
       name: "*"
       state: latest
-  - name: Install iptables-legacy
-    dnf:
-      name: iptables-legacy
-      state: latest
-  - name: Switch to iptables-legacy
-    community.general.alternatives:
-      name: iptables
-      path: /usr/sbin/iptables-legacy
-      link: /usr/sbin/iptables
   - name: check kernel args
     command: grubby --info=0
     register: grubby_entry0
@@ -133,7 +124,7 @@
       copy:
         dest: "/home/keepalived/keepalived-checkapiserver-script.te"
         mode: "0700"
-        # https://selinuxproject.org/page/ObjectClassesPerms
+        # https://github.com/SELinuxProject/selinux-notebook/blob/main/src/object_classes_permissions.md
         content: |
           module keepalived-checkapiserver-script 1.0;
 
@@ -187,7 +178,7 @@
       copy:
         dest: "/etc/keepalived/keepalived.conf"
         # https://github.com/kubernetes/kubeadm/blob/main/docs/ha-considerations.md#keepalived-configuration
-        # https://www.keepalived.org/manpage.html
+        # https://keepalived.readthedocs.io/en/latest/configuration_synopsis.html
         content: |
           ! Configuration File for keepalived
           global_defs {
@@ -225,7 +216,7 @@
         state: restarted
         enabled: true
       register: restartkeepalived
-      changed_when: 'restartkeepalived.state != "started"'
+      changed_when: 'restartkeepalived.state | default("") != "started"'
     - name: Install haproxy
       dnf:
         name: haproxy
@@ -241,7 +232,8 @@
         # https://github.com/kubernetes/kubeadm/blob/main/docs/ha-considerations.md#haproxy-configuration
         # https://www.haproxy.com/documentation/hapee/latest/configuration/config-sections/backend/
         # https://www.haproxy.com/blog/how-to-enable-health-checks-in-haproxy/
-        # https://www.server-world.info/en/note?os=Fedora_40&p=haproxy&f=1
+        # https://www.server-world.info/en/note?os=Fedora_45&p=haproxy&f=1
+        # https://www.server-world.info/en/note?os=Fedora_45&p=haproxy&f=5
         content: |
           #---------------------------------------------------------------------
           # Global settings
@@ -279,12 +271,12 @@
           bind *:{{ apiserver_port_frontend }}
           mode tcp
           option tcplog
-          default_backend apiserver
+          default_backend apiserver-backend
 
           #---------------------------------------------------------------------
           # round robin balancing for apiserver
           #---------------------------------------------------------------------
-          backend apiserver
+          backend apiserver-backend
           option httpchk GET /healthz
           http-check expect status 200
           mode tcp
@@ -299,25 +291,28 @@
         state: restarted
         enabled: true
       register: restarthaproxy
-      changed_when: 'restarthaproxy.state != "started"'
+      changed_when: 'restarthaproxy.state | default("") != "started"'
 - name: Install Kubernetes (prepare)
   hosts: masters:workers
-  vars:
-    apiserver_port_frontend: "8443"
-    apiserver_port_backend: "6443"
+  vars_files:
+    - vars.yaml
   tasks:
+  # https://www.server-world.info/en/note?os=Fedora_45&p=kubernetes&f=1
   # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
   # https://kubernetes.io/docs/concepts/cluster-administration/networking/
-  - name: Install iproute-tc, container-selinux, cri-o, kubernetes, CNI plugins
+  # https://packages.fedoraproject.org/search?query=kubernetes1
+  - name: Install iproute-tc, container-selinux, conntrack-tools, crun, cri-o, kubernetes, CNI plugins ({{ k8s_install_minor_version }})
     dnf:
       name:
         - iproute-tc
         - container-selinux
-        - cri-o
-        - cri-tools
-        - kubernetes-kubeadm
-        - kubernetes-node
-        - kubernetes-client
+        - conntrack-tools
+        - crun
+        - cri-o{{ k8s_install_minor_version }}
+        - cri-tools{{ k8s_install_minor_version }}
+        - kubernetes{{ k8s_install_minor_version }}
+        - kubernetes{{ k8s_install_minor_version }}-kubeadm
+        - kubernetes{{ k8s_install_minor_version }}-client
         - containernetworking-plugins
       state: latest
   # https://kubernetes.io/docs/setup/production-environment/container-runtimes/#cri-o
@@ -326,21 +321,9 @@
       name: crio
       state: started
       enabled: true
-  - name: Kubelet configuration - address
-    lineinfile:
-      path: /etc/kubernetes/kubelet
-      regexp: 'KUBELET_ADDRESS='
-      line: 'KUBELET_ADDRESS="--address=0.0.0.0"'
-  - name: Kubelet configuration - port
-    lineinfile:
-      path: /etc/kubernetes/kubelet
-      regexp: 'KUBELET_PORT='
-      line: 'KUBELET_PORT="--port=10250"'
-  - name: Kubelet configuration - hostname
-    lineinfile:
-      path: /etc/kubernetes/kubelet
-      regexp: 'KUBELET_HOSTNAME='
-      line: 'KUBELET_HOSTNAME="--hostname-override={{ inventory_hostname }}.kubeha.knet"'
+  # kubelet is configured by kubeadm (/var/lib/kubelet/config.yaml, /var/lib/kubelet/kubeadm-flags.env)
+  # via the /usr/lib/systemd/system/kubelet.service.d/10-kubeadm.conf drop-in; extra arguments can be set in /etc/sysconfig/kubelet
+  # (/etc/kubernetes/kubelet is not used). The node name is set by kubeadm --node-name.
   - name: Enable kubelet
     systemd:
       name: kubelet

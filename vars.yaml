@@ -7,7 +7,13 @@ apiserver_port_backend: "6443"
 # https://github.com/kubernetes/kubeadm/issues/2271
 kcm_scheduler_with_ha_apiserver_connection: false
 
-k8s_version: "1.29.7"
+# Kubernetes minor version used when installing the cluster.
+# Available versions can be listed with: dnf repoquery 'kubernetes1.*-kubeadm'
+# https://packages.fedoraproject.org/search?query=kubernetes1
+k8s_install_minor_version: "1.37"
+
+# cluster/upgrade-downgrade-to-version.yml
+k8s_upgrade_version: "1.37.3"
 force_upgrade_downgrade: false
 
 # lifecycle/renew-certificates.yml

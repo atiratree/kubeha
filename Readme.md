@@ -6,7 +6,7 @@ APIServer connections can be made highly available for kube-controller-manager a
 
 # Creating the Cluster
 
-$\color{RedOrange}{Tested\ with\ Fedora\ 40\ guest\ VMs.}$
+$\color{RedOrange}{Tested\ with\ Fedora\ 45\ guest\ VMs.}$
 
 1. Install ansible requirements: `ansible-galaxy collection install -r requirements.yml`
 2. Copy the `hosts.example` file into the `hosts` file.
@@ -21,8 +21,8 @@ $\color{RedOrange}{Tested\ with\ Fedora\ 40\ guest\ VMs.}$
 5. Clone fedora-base into as many masters and workers as desired via `virt-manager`.
 6. Start all the VMs to obtain generated IP addresses.
 7. Insert the VM names and IP addresses into the `hosts` file.
-8. Optionally regenerate ssh host keys in all the VMs: `rm /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart sshd`
-9. Inspect vars.yaml for any customization.
+8. Optionally regenerate ssh host keys in all the VMs: `rm /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart sshd`. Then remove the stale entries from `~/.ssh/known_hosts` (`ssh-keygen -R ${VM_IP}`) and prefix the next ansible command with `ANSIBLE_HOST_KEY_CHECKING=False` to add the new host keys and avoid `Host key verification failed.`
+9. Inspect vars.yaml for any customization (e.g. `k8s_install_minor_version`).
 10. Install the DNS servers: `ansible-playbook install-dns.yml`
 11. Install the cluster: `ansible-playbook install-cluster.yml`
 12. Either add `dns` group IPs from the `./hosts` file as your DNS server, or add the following entry to your hosts file: `echo '192.168.150.2 api-kube.kubeha.knet' >> /etc/hosts`
@@ -38,7 +38,7 @@ Run `ansible-playbook cluster/upgrade-to-latest.yml` to upgrade the cluster, the
 This option will only upgrade or downgrade the kubernetes packages, not the whole system.
 There is no guarantee that this will work.
 
-1. Set a `k8s_version` variable in `vars.yaml` to the desired Kubernetes version.
+1. Set a `k8s_upgrade_version` variable in `vars.yaml` to the desired Kubernetes version.
 2. Run `ansible-playbook cluster/upgrade-downgrade-to-version.yml` to upgrade or downgrade the cluster.
 3. The `force_upgrade_downgrade` variable can be set to `true` in `vars.yaml` if you encounter errors (e.g. when downgrading).
 

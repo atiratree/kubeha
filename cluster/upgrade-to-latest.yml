@@ -32,11 +32,31 @@
         file:
           path: "/etc/yum.repos.d/kubernetes.repo"
           state: absent
-      - name: Update kubeadm
+      # Fedora ships versioned packages (kubernetesX.Y, kubernetesX.Y-kubeadm, ...), pick the newest available minor version
+      # https://packages.fedoraproject.org/search?query=kubernetes1
+      - name: Obtain latest available kubernetes minor version
+        shell: |
+          set -o pipefail
+          dnf repoquery -q --latest-limit=1 --qf '%{version}\n' 'kubernetes1.*-kubeadm' | sort -V | tail -1 | cut -d. -f1,2
+        register: latest_k8s_minor_version_obj
+        changed_when: false
+      # replaces the older versioned packages (kubernetes, kubeadm, kubectl, cri-o, cri-tools) which conflict with the new ones
+      - name: Update kubeadm, kubelet, kubectl, cri-o and cri-tools ({{ latest_k8s_minor_version_obj.stdout }})
         dnf:
           name:
-            - kubernetes-kubeadm
+            - cri-o{{ latest_k8s_minor_version_obj.stdout }}
+            - cri-tools{{ latest_k8s_minor_version_obj.stdout }}
+            - kubernetes{{ latest_k8s_minor_version_obj.stdout }}
+            - kubernetes{{ latest_k8s_minor_version_obj.stdout }}-kubeadm
+            - kubernetes{{ latest_k8s_minor_version_obj.stdout }}-client
           state: latest
+          allowerasing: true
+      - name: Start cri-o service if not running
+        systemd:
+          name: crio
+          daemon_reload: true
+          state: started
+          enabled: true
       - name: Start kubelet service if not running
         systemd:
           name: kubelet
@@ -49,7 +69,7 @@
       - name: Wait for 5s for kubelet to be running
         pause:
           seconds: 5
-      # https://v1-26.docs.kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/
+      # https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/
       - name: kubeadm upgrade {{ kubeadm_upgrade_sub_cmd }} {{ latest_k8s_version_obj.stdout }} {{ kubeadm_upgrade_sub_cmd_force_options }}
         vars:
           kubeadm_upgrade_latest_k8s_version: "{% if inventory_hostname == groups.masters[0] %}{{ latest_k8s_version_obj.stdout }}{% else %}{% endif %}"

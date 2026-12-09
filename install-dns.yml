@@ -51,7 +51,7 @@
     - name: Configure BIND for Internal Network
       copy:
         dest: "/etc/named.conf"
-        # https://www.server-world.info/en/note?os=Fedora_37&p=dns&f=1
+        # https://www.server-world.info/en/note?os=Fedora_45&p=dns&f=1
         content: |
           //
           // named.conf
@@ -121,12 +121,12 @@
 
           # add zones for your network and domain name
           zone "kubeha.knet" IN {
-            type master;
+            type primary;
             file "kubeha.knet.zone";
             allow-update { none; };
           };
           zone "150.168.192.in-addr.arpa" IN {
-            type master;
+            type primary;
             file "150.168.192.db";
             allow-update { none; };
           };
@@ -138,7 +138,7 @@
     - name: Configure forward resolution for kubeha.knet.zone
       copy:
         dest: "/var/named/kubeha.knet.zone"
-        # https://www.server-world.info/en/note?os=Fedora_37&p=dns&f=3
+        # https://www.server-world.info/en/note?os=Fedora_45&p=dns&f=3
         content: |
           
           $TTL 86400
@@ -159,7 +159,7 @@
     - name: Configure reverse resolution for 150.168.192.db
       copy:
         dest: "/var/named/150.168.192.db"
-        # https://www.server-world.info/en/note?os=Fedora_37&p=dns&f=3
+        # https://www.server-world.info/en/note?os=Fedora_45&p=dns&f=3
         content: |
   
           $TTL 86400
@@ -179,7 +179,7 @@
         name: named
         state: started
         enabled: true
-    # https://www.server-world.info/en/note?os=Fedora_37&p=dns&f=4
+    # https://www.server-world.info/en/note?os=Fedora_45&p=dns&f=4
     - name: permit traffic in default zone for DNS
       ansible.posix.firewalld:
         service: dns
