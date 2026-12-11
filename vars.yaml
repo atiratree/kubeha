@@ -7,6 +7,11 @@ k8s_install_minor_version: "1.37"
 k8s_upgrade_version: "1.37.3"
 force_upgrade_downgrade: false
 
+
+# SELinux mode of the master and worker nodes: enforcing or permissive
+# the SELinux policies needed for enforcing mode are installed in both cases
+selinux_state: enforcing
+
 apiserver_port_frontend: "8443"
 apiserver_port_backend: "6443"
 

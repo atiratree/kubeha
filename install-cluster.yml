@@ -31,6 +31,8 @@
 # https://kubernetes.io/docs/setup/production-environment/container-runtimes/
 - name: Change settings for system requirements
   hosts: masters:workers
+  vars_files:
+    - vars.yaml
   vars:
     main_interface: "{{ ansible_facts['interfaces'] | select('match', '^en') | first }}"
     dns_ips: "{{ groups.dns | map('extract', hostvars, 'ansible_host') }}"
@@ -55,6 +57,11 @@
     dnf:
       name: "*"
       state: latest
+  # the SELinux policies for keepalived and the k8s components below are kept, so that enforcing mode can be used as well
+  - name: Set SELinux mode to {{ selinux_state }}
+    ansible.posix.selinux:
+      policy: targeted
+      state: "{{ selinux_state }}"
   - name: check kernel args
     command: grubby --info=0
     register: grubby_entry0
@@ -82,8 +89,9 @@
       line: 'dns=default'
   # resolver options (/etc/resolv.conf): the resolver tries the DNS servers in order and waits 5s for each by default,
   # so a failed first DNS server would delay every lookup on the node by up to 5s (see scripts/tests/test-dns-failover.sh)
-  # - timeout:1: wait 1s for a DNS server before trying the next one
-  # - rotate: spread the lookups over all DNS servers
+  # - timeout:2: wait 2s for a DNS server before trying the next one
+  # - attempts:2: number of rounds over all DNS servers before giving up
+  # same as the Kubespray defaults (dns_timeout, dns_attempts)
   # https://man7.org/linux/man-pages/man5/resolv.conf.5.html
   - name: Add IPv4 DNS server addresses and ignore auto DNS addresses from dhcp
     community.general.nmcli:
@@ -91,8 +99,8 @@
       conn_name: "{{ main_interface }}"
       dns4: '{{ dns_ips }}'
       dns4_options:
-        - timeout:1
-        - rotate
+        - timeout:2
+        - attempts:2
       dns4_ignore_auto: true
       dns6_ignore_auto: true
       state: present
@@ -141,8 +149,9 @@
             type unreserved_port_t;
             type user_home_dir_t;
             type ifconfig_exec_t;
+            type ifconfig_var_run_t;
             class tcp_socket { name_connect };
-            class dir { search };
+            class dir { search read open getattr };
             class file { execute execute_no_trans map getattr open read };
             class process { setcap };
           }
@@ -152,15 +161,21 @@
           allow keepalived_t user_home_dir_t:dir search;
           allow keepalived_t ifconfig_exec_t:file { execute execute_no_trans map getattr open read };
           allow keepalived_t self:process setcap;
+          # ip addr in check_apiserver.sh reads the named network namespaces in /run/netns (created by CRI-O for the pods)
+          allow keepalived_t ifconfig_var_run_t:dir { search read open getattr };
+      register: keepalived_selinux_policy
+    - name: Get the installed SELinux modules
+      command: semodule -l
+      register: selinux_modules
+      changed_when: false
+    # installed when the policy changed or the module is not loaded
     - name: Apply SELinux policy for keepalive script
       shell: |
         set -e
         checkmodule -m -M -o /home/keepalived/keepalived-checkapiserver-script.mod /home/keepalived/keepalived-checkapiserver-script.te
         semodule_package --outfile /home/keepalived/keepalived-checkapiserver-script.pp --module /home/keepalived/keepalived-checkapiserver-script.mod
         semodule -i /home/keepalived/keepalived-checkapiserver-script.pp
-        echo > /home/keepalived/keepalived-checkapiserver-script.installed_flag
-      args:
-        creates: /home/keepalived/keepalived-checkapiserver-script.installed_flag
+      when: keepalived_selinux_policy.changed or 'keepalived-checkapiserver-script' not in selinux_modules.stdout_lines
     - name: Create check_apiserver script
       copy:
         dest: "/etc/keepalived/check_apiserver.sh"
