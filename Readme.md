@@ -4,34 +4,36 @@ Simple opinionated high availability Kubernetes cluster deployed in libvirt.
 
 APIServer connections can be made highly available for kube-controller-manager and scheduler as well and can be toggled with the `kcm_scheduler_with_ha_apiserver_connection` variable in `vars.yaml` (WARNING: setting to true can cause problems with upgrades).
 
+Common commands are available as `make` targets, run `make help` to list them. Extra ansible arguments can be passed with `ANSIBLE_ARGS`, e.g. `make install-cluster ANSIBLE_ARGS="-v"`.
+
 # Creating the Cluster
 
 $\color{RedOrange}{Tested\ with\ Fedora\ 45\ guest\ VMs.}$
 
-1. Install ansible requirements: `ansible-galaxy collection install -r requirements.yml`
+1. Install ansible requirements: `make requirements`
 2. Copy the `hosts.example` file into the `hosts` file.
-3. Create `kubeha` network with `ansible-playbook base/network-init.yml`
+3. Create `kubeha` network with `make create-libvirt-network`
 4. Prepare the base VM
    1. Install fedora or fedora rawhide and name it fedora-base. Select `kubeha` network as the source of the VM's NIC.
-   2. Input the base VM name into `hosts` file and fill in its IP address with `ansible-playbook base/update-hosts.yml -e vms=fedora-base`
-   3. Start the base VM and create ssh keys: `ansible-playbook base/base-vm-start.yml`
+   2. Input the base VM name into `hosts` file and fill in its IP address with `make base-update-hosts`
+   3. Start the base VM and create ssh keys: `make base-start`
    4. Enable sshd and permit root ssh access to the VM.
    5. Copy the public key into the VM: `ssh-copy-id -o "StrictHostKeyChecking=no" -o "UserKnownHostsFile=/dev/null" -i auth/id_rsa root@${BASE_VM_IP}`
-   6. Prepare the base VM and turn it off: `ansible-playbook base/base-vm-prepare.yml`
+   6. Prepare the base VM and turn it off: `make base-prepare`
 5. Clone fedora-base into as many masters and workers as desired via `virt-manager`.
 6. Insert the VM names into the `hosts` file.
-7. Start all the VMs and fill in their generated IP addresses into the `hosts` file with `ansible-playbook base/update-hosts.yml`
-8. Optionally regenerate ssh host keys in all the VMs: `rm /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart sshd`. Then remove the stale entries from `~/.ssh/known_hosts` (`ssh-keygen -R ${VM_IP}`) and prefix the next ansible command with `ANSIBLE_HOST_KEY_CHECKING=False` to add the new host keys and avoid `Host key verification failed.`
+7. Start all the VMs and fill in their generated IP addresses into the `hosts` file with `make update-hosts`
+8. Optionally regenerate ssh host keys in all the VMs: `make regenerate-host-keys`. Then remove the stale entries from `~/.ssh/known_hosts` (`ssh-keygen -R ${VM_IP}`) and run the next command with `ANSIBLE_HOST_KEY_CHECKING=False` (e.g. `make install-dns ANSIBLE_HOST_KEY_CHECKING=False`) to add the new host keys and avoid `Host key verification failed.`
 9. Inspect vars.yaml for any customization (e.g. `k8s_install_minor_version`).
-10. Install the DNS servers: `ansible-playbook install-dns.yml`
-11. Install the cluster: `ansible-playbook install-cluster.yml`. This also installs the pod network (see [Pod Network](docs/pod-network.md)).
-    Verify the pod network with `scripts/verify-pod-network.sh`.
+10. Install the DNS servers: `make install-dns`
+11. Install the cluster: `make install-cluster`. This also installs the pod network (see [Pod Network](docs/pod-network.md)).
+    Verify the pod network with `make verify-pod-network`.
 12. Either add `dns` group IPs from the `./hosts` file as your DNS server, or add the following entry to your hosts file: `echo '192.168.150.2 api-kube.kubeha.knet' >> /etc/hosts`
-13. Use ./lifecycle and ./cluster scripts for management of the cluster.
+13. Manage the cluster with `make start-cluster`, `make shutdown-cluster` and the other targets listed by `make help`.
 
 # Upgrading the Cluster
 
-Run `ansible-playbook cluster/upgrade-to-latest.yml` to upgrade the cluster, the system and its packages to the latest version.
+Run `make upgrade-cluster` to upgrade the cluster, the system and its packages to the latest version.
 The pod network plugin is upgraded as well (see [Pod Network Upgrades](docs/pod-network.md#upgrades)).
 
 
@@ -41,7 +43,7 @@ This option will only upgrade or downgrade the kubernetes packages, not the whol
 There is no guarantee that this will work.
 
 1. Set a `k8s_upgrade_version` variable in `vars.yaml` to the desired Kubernetes version.
-2. Run `ansible-playbook cluster/upgrade-downgrade-to-version.yml` to upgrade or downgrade the cluster.
+2. Run `make upgrade-cluster-to-version` to upgrade or downgrade the cluster.
 3. The `force_upgrade_downgrade` variable can be set to `true` in `vars.yaml` if you encounter errors (e.g. when downgrading).
 
 Upgrade versions and validations can be checked by sshing into a master node and running `kubeadm upgrade plan`.
@@ -50,5 +52,5 @@ Upgrade versions and validations can be checked by sshing into a master node and
 
 Certificates generated by kubeadm expire after 1 year. They are renewed automatically during cluster upgrades.
 
-Run `ansible-playbook lifecycle/renew-certificates.yml` to start the cluster and renew all control-plane certificates (also when they are already expired).
+Run `make renew-cluster-certificates` to start the cluster and renew all control-plane certificates (also when they are already expired).
 This also restarts the control-plane components, refreshes the local `auth/kubeconfig` and recreates expired kubelet client certificates.

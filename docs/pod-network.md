@@ -20,7 +20,7 @@ Therefore, [cluster/tasks/configure-crio-cni.yml](../cluster/tasks/configure-cri
   The pod loopback interface is set up by CRI-O itself. Since cri-o package updates can restore these files, `cluster/upgrade-to-latest.yml` removes them again.
 
 The pod network range cannot be changed in an existing cluster. To change it, reinstall the cluster:
-`ansible-playbook cluster/uninstall.yml && ansible-playbook install-cluster.yml`
+`make reinstall-cluster`
 
 ## Upgrades
 
@@ -28,13 +28,13 @@ Flannel is not tied to Kubernetes releases. It only uses stable Kubernetes APIs 
 
 - Kubernetes upgrades and downgrades (`cluster/upgrade-to-latest.yml`, `cluster/upgrade-downgrade-to-version.yml`) do not change the pod network configuration. kubeadm only manages its own addons (CoreDNS, kube-proxy).
 - `cluster/upgrade-to-latest.yml` upgrades Flannel after all nodes are upgraded by running `cluster/cni-flannel.yml`. With `flannel_version: latest` it applies the newest release, with a pinned version the manifest stays unchanged.
-- Flannel can be upgraded or downgraded separately by changing `flannel_version` and running `ansible-playbook cluster/cni-flannel.yml`.
+- Flannel can be upgraded or downgraded separately by changing `flannel_version` and running `make install-flannel`.
   The manifest is applied in place and the Flannel pods are replaced one node at a time. The applied manifests are kept in `/root/kube-flannel-<version>.yml` on the first master.
 - In place downgrades or changes of `flannel_backend` may require cleanup. See the [Flannel upgrade documentation](https://github.com/flannel-io/flannel/blob/master/Documentation/upgrade.md) for removing Flannel and installing it again, followed by a reboot of the nodes.
 
 ## Verifying the Pod Network
 
-Run [scripts/verify-pod-network.sh](../scripts/verify-pod-network.sh) to verify the pod network.
+Run `make verify-pod-network` to verify the pod network with [scripts/verify-pod-network.sh](../scripts/verify-pod-network.sh).
 
 The script creates a test pod on every node (control-plane nodes included) in a randomly named namespace (`kubeha-pod-network-test-*`) and checks that:
 
