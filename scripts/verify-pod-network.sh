@@ -10,6 +10,7 @@
 #   4. every pod can reach every other pod (pod-to-pod across nodes)
 #   5. every pod can resolve the cluster DNS (kubernetes.default)
 #   6. every pod can reach the test pods through a ClusterIP service by its DNS name
+#   7. there is a Ready CoreDNS pod and the CoreDNS replicas run on different nodes
 #
 # The test resources are created in a randomly named namespace (kubeha-pod-network-test-*), which is always deleted at the end.
 # kubectl uses the cluster from the environment (KUBECONFIG or ~/.kube/config).
@@ -125,6 +126,27 @@ check_pod_ips() {
     fi
     seen_ips[$ip]="$pod"
   done
+}
+
+# checks that there is a Ready CoreDNS pod and that the CoreDNS replicas run on different nodes,
+# otherwise losing a single node breaks the cluster DNS
+# usage: check_coredns
+check_coredns() {
+  local pods duplicates
+  # pods being deleted (deletionTimestamp is set, e.g. during a restart) are ignored
+  pods=$(kubectl -n kube-system get pods -l k8s-app=kube-dns \
+    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{" "}{.status.conditions[?(@.type=="Ready")].status}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' |
+    awk 'NF == 3')
+  echo "$pods" | sed 's/^/   /'
+  if ! awk '$3 == "True"' <<<"$pods" | grep -q .; then
+    fail "no Ready CoreDNS pod"
+  fi
+  duplicates=$(awk '{ print $2 }' <<<"$pods" | sort | uniq -d)
+  if [[ -n "$duplicates" && ${#nodes[@]} -gt 1 ]]; then
+    fail "CoreDNS replicas share a node: $(paste -sd ' ' <<<"$duplicates")"
+  else
+    pass "CoreDNS replicas run on different nodes"
+  fi
 }
 
 # runs shell commands on a node in a privileged host network pod with the node filesystem in /host
@@ -283,6 +305,10 @@ metadata:
 EOF
 )
 echo "Using namespace ${NAMESPACE}, image ${IMAGE}"
+
+echo
+echo "== CoreDNS"
+check_coredns
 
 echo
 echo "== CNI configuration on the nodes"

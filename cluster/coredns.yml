@@ -1,0 +1,49 @@
+---
+# kubeadm deploys CoreDNS (kubeadm init phase addon/coredns), but its pods stay Pending until the pod network is ready.
+# They are then scheduled to the first Ready node, often all replicas to the same node, because the CoreDNS
+# pod anti-affinity is only preferred. Losing that node would break the cluster DNS until the pods are evicted
+# (5 minutes after the node becomes NotReady by default).
+# Restarting CoreDNS when all nodes are Ready spreads the replicas over the nodes. It is independent of the pod network plugin.
+# https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
+# https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/#taint-based-evictions
+- name: Spread CoreDNS replicas over the nodes
+  hosts: masters[0]
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+  - name: Wait for all nodes to be Ready
+    command:
+      cmd: "kubectl wait --for=condition=Ready nodes --all --timeout=5m"
+    changed_when: false
+  # pods being deleted (deletionTimestamp is set, e.g. after a previous restart) are ignored
+  - name: Get the nodes of the CoreDNS pods
+    shell: |
+      set -o pipefail
+      kubectl -n kube-system get pods -l k8s-app=kube-dns \
+        -o jsonpath='{range .items[*]}{.spec.nodeName}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' | awk 'NF == 1 { print $1 }'
+    register: coredns_nodes
+    changed_when: false
+  - name: Restart CoreDNS to spread its replicas over the nodes
+    command:
+      cmd: "kubectl -n kube-system rollout restart deployment coredns"
+    when: coredns_nodes.stdout_lines | length != coredns_nodes.stdout_lines | unique | length
+  - name: Wait for CoreDNS to be available
+    command:
+      cmd: "kubectl -n kube-system rollout status deployment coredns --timeout=5m"
+    changed_when: false
+  - name: Get the nodes of the CoreDNS pods and the number of Ready nodes
+    shell: |
+      set -o pipefail
+      kubectl -n kube-system get pods -l k8s-app=kube-dns \
+        -o jsonpath='{range .items[*]}{.spec.nodeName}{" "}{.metadata.deletionTimestamp}{"\n"}{end}' | awk 'NF == 1 { print $1 }'
+      echo "ready_nodes=$(kubectl get nodes --no-headers | awk '$2 == "Ready"' | wc -l)"
+    register: coredns_spread
+    changed_when: false
+  - name: Check that the CoreDNS replicas run on different nodes
+    vars:
+      nodes: "{{ coredns_spread.stdout_lines | reject('match', '^ready_nodes=') | list }}"
+      ready_nodes: "{{ coredns_spread.stdout_lines | select('match', '^ready_nodes=') | first | regex_replace('^ready_nodes=', '') | int }}"
+    assert:
+      that: nodes | length == nodes | unique | length or ready_nodes | int < 2
+      fail_msg: "CoreDNS replicas share a node: {{ nodes }}"
+      success_msg: "CoreDNS replicas run on {{ nodes | unique | join(', ') }}"

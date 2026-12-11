@@ -22,6 +22,13 @@ Therefore, [cluster/tasks/configure-crio-cni.yml](../cluster/tasks/configure-cri
 The pod network range cannot be changed in an existing cluster. To change it, reinstall the cluster:
 `make reinstall-cluster`
 
+## Cluster DNS
+
+kubeadm deploys CoreDNS, but its pods stay `Pending` until the pod network is ready and are then scheduled to the first Ready node.
+The CoreDNS pod anti-affinity is only preferred, so all replicas can end up on the same node and losing that node breaks the cluster DNS
+until the pods are evicted (5 minutes after the node becomes `NotReady` by default).
+Therefore, [cluster/coredns.yml](../cluster/coredns.yml) restarts CoreDNS after the pod network is installed when its replicas share a node, which spreads them over the Ready nodes.
+
 ## Upgrades
 
 Flannel is not tied to Kubernetes releases. It only uses stable Kubernetes APIs (nodes, config maps, daemon sets, RBAC) and supports Kubernetes v1.17+.
@@ -46,7 +53,8 @@ The script creates a test pod on every node (control-plane nodes included) in a 
    - the `cni0` bridge has the gateway address of the node pod CIDR (e.g. `10.244.1.1/24`). It is created with the first pod on a node, so this is checked after the test pods are running,
 3. every pod can reach every other pod (pod-to-pod across nodes),
 4. every pod can resolve the cluster DNS (`kubernetes.default`),
-5. every pod can reach the test pods through a ClusterIP service by its DNS name.
+5. every pod can reach the test pods through a ClusterIP service by its DNS name,
+6. there is a Ready CoreDNS pod and the CoreDNS replicas run on different nodes.
 
 For each node, it also prints the CNI configs, the `cni0` address with the number of attached pod interfaces, the Flannel subnet (`/run/flannel/subnet.env`) and the routes.
 
