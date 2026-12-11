@@ -7,7 +7,7 @@
 - name: Install/upgrade pod network (flannel)
   hosts: masters[0]
   vars_files:
-    - ../vars.yaml
+    - ../../vars.yaml
   vars:
     flannel_manifest: "/root/kube-flannel-{{ flannel_release }}.yml"
   environment:
@@ -22,6 +22,8 @@
         follow_redirects: none
         status_code: [301, 302]
       register: flannel_latest
+      # read-only request, also needed in check mode
+      check_mode: false
       when: flannel_version == 'latest'
     - name: Set flannel release
       set_fact:

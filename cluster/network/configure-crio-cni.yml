@@ -22,7 +22,7 @@
     dest: /etc/crio/crio.conf.d/99-kubeha-cni.conf
     mode: "0644"
     content: |
-      # managed by kubeha (cluster/tasks/configure-crio-cni.yml)
+      # managed by kubeha (cluster/network/configure-crio-cni.yml)
       [crio.network]
       cni_default_network = "{{ cni_network_names[cni_plugin] }}"
   register: crio_cni_config

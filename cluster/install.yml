@@ -12,6 +12,6 @@
 - import_playbook: kubeadm-join-control-plane-node-kcm-scheduler-with-ha-apiserver-connection.yml
 - import_playbook: kubeadm-join-worker-node.yml
 # pod network, picked according to cni_plugin variable in ../vars.yaml
-- import_playbook: cni-flannel.yml
+- import_playbook: network/install-flannel.yml
 # CoreDNS is scheduled once the pod network is ready, spread its replicas over the nodes
-- import_playbook: coredns.yml
+- import_playbook: network/spread-coredns.yml

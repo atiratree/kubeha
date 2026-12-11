@@ -1,7 +1,7 @@
 # Pod Network
 
 Pods get their IP addresses and cross-node connectivity from a CNI plugin selected by `cni_plugin` in [vars.yaml](../vars.yaml).
-The cluster uses [Flannel](https://github.com/flannel-io/flannel) ([cluster/cni-flannel.yml](../cluster/cni-flannel.yml)), installed at the end of [cluster/install.yml](../cluster/install.yml):
+The cluster uses [Flannel](https://github.com/flannel-io/flannel) ([cluster/network/install-flannel.yml](../cluster/network/install-flannel.yml)), installed at the end of [cluster/install.yml](../cluster/install.yml):
 
 - `pod_network_cidr` (default `10.244.0.0/16`) is passed to `kubeadm init --pod-network-cidr` and to the Flannel config. Each node gets its own `/24` from this range.
   It must not overlap with the service range (kubeadm default `10.96.0.0/12`) or the node network (`192.168.150.0/24`).
@@ -11,7 +11,7 @@ The cluster uses [Flannel](https://github.com/flannel-io/flannel) ([cluster/cni-
 - `flannel_backend`: `host-gw` (default) routes pod traffic directly between nodes and requires all nodes in the same L2 network (true for the `kubeha` network). `vxlan` is an overlay that works on any network, e.g. when nodes are in different L2 networks.
 
 CRI-O uses the first CNI config found in `/etc/cni/net.d` by default. The cri-o package ships a bridge config (`100-crio-bridge.conflist`) that gives every node the same pod IP range (`10.85.0.0/16`) without routes between the nodes, and a loopback config.
-Therefore, [cluster/tasks/configure-crio-cni.yml](../cluster/tasks/configure-crio-cni.yml):
+Therefore, [cluster/network/configure-crio-cni.yml](../cluster/network/configure-crio-cni.yml):
 
 - sets `cni_default_network` to the network of the CNI plugin (Flannel: `cbr0`) in `/etc/crio/crio.conf.d/99-kubeha-cni.conf`.
   CRI-O then ignores other configs and the nodes stay `NotReady` until the CNI plugin writes its config.
@@ -27,14 +27,14 @@ The pod network range cannot be changed in an existing cluster. To change it, re
 kubeadm deploys CoreDNS, but its pods stay `Pending` until the pod network is ready and are then scheduled to the first Ready node.
 The CoreDNS pod anti-affinity is only preferred, so all replicas can end up on the same node and losing that node breaks the cluster DNS
 until the pods are evicted (5 minutes after the node becomes `NotReady` by default).
-Therefore, [cluster/coredns.yml](../cluster/coredns.yml) restarts CoreDNS after the pod network is installed when its replicas share a node, which spreads them over the Ready nodes.
+Therefore, [cluster/network/spread-coredns.yml](../cluster/network/spread-coredns.yml) restarts CoreDNS after the pod network is installed when its replicas share a node, which spreads them over the Ready nodes.
 
 ## Upgrades
 
 Flannel is not tied to Kubernetes releases. It only uses stable Kubernetes APIs (nodes, config maps, daemon sets, RBAC) and supports Kubernetes v1.17+.
 
 - Kubernetes upgrades and downgrades (`cluster/upgrade-to-latest.yml`, `cluster/upgrade-downgrade-to-version.yml`) do not change the pod network configuration. kubeadm only manages its own addons (CoreDNS, kube-proxy).
-- `cluster/upgrade-to-latest.yml` upgrades Flannel after all nodes are upgraded by running `cluster/cni-flannel.yml`. With `flannel_version: latest` it applies the newest release, with a pinned version the manifest stays unchanged.
+- `cluster/upgrade-to-latest.yml` upgrades Flannel after all nodes are upgraded by running `cluster/network/install-flannel.yml`. With `flannel_version: latest` it applies the newest release, with a pinned version the manifest stays unchanged.
 - Flannel can be upgraded or downgraded separately by changing `flannel_version` and running `make install-flannel`.
   The manifest is applied in place and the Flannel pods are replaced one node at a time. The applied manifests are kept in `/root/kube-flannel-<version>.yml` on the first master.
 - In place downgrades or changes of `flannel_backend` may require cleanup. See the [Flannel upgrade documentation](https://github.com/flannel-io/flannel/blob/master/Documentation/upgrade.md) for removing Flannel and installing it again, followed by a reboot of the nodes.

@@ -317,7 +317,7 @@
       state: latest
   # configure before starting cri-o, so it starts with the final CNI configuration
   - name: Configure CRI-O CNI
-    include_tasks: cluster/tasks/configure-crio-cni.yml
+    include_tasks: cluster/network/configure-crio-cni.yml
   # https://kubernetes.io/docs/setup/production-environment/container-runtimes/#cri-o
   - name: Start/enable cri-o
     systemd:
