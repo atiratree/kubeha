@@ -80,11 +80,19 @@
       regexp: '^dns='
       insertafter: '^[main]'
       line: 'dns=default'
+  # resolver options (/etc/resolv.conf): the resolver tries the DNS servers in order and waits 5s for each by default,
+  # so a failed first DNS server would delay every lookup on the node by up to 5s (see scripts/tests/test-dns-failover.sh)
+  # - timeout:1: wait 1s for a DNS server before trying the next one
+  # - rotate: spread the lookups over all DNS servers
+  # https://man7.org/linux/man-pages/man5/resolv.conf.5.html
   - name: Add IPv4 DNS server addresses and ignore auto DNS addresses from dhcp
     community.general.nmcli:
       type: ethernet
       conn_name: "{{ main_interface }}"
       dns4: '{{ dns_ips }}'
+      dns4_options:
+        - timeout:1
+        - rotate
       dns4_ignore_auto: true
       dns6_ignore_auto: true
       state: present

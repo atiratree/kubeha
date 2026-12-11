@@ -13,36 +13,15 @@
 # usage: scripts/tests/test-master-failover.sh [<master VM>...]   (default: all VMs of the [masters] group in the hosts file)
 set -uo pipefail
 
-TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPTS_DIR="$(dirname "$TESTS_DIR")"
-REPO_DIR="$(dirname "$SCRIPTS_DIR")"
-LIBVIRT_URI="${LIBVIRT_URI:-qemu:///system}"
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
 LOG_DIR=$(mktemp -d -t kubeha-master-failover-XXXXX)
 
-failures=0
-log() { echo "[$(date +%H:%M:%S)] $*"; }
-fail() { log "FAIL: $*"; failures=$((failures + 1)); }
-virsh() { command virsh -c "$LIBVIRT_URI" "$@"; }
-node_ready() { kubectl get node "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null; }
 # the pod Ready condition is set to False when the node is not Ready (the container status would be stale)
 ready_etcd_members() {
   kubectl -n kube-system get pods -l component=etcd \
     -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' 2>/dev/null | grep -c True
-}
-
-# usage: wait_for <timeout seconds> <description> <command...>
-wait_for() {
-  local timeout="$1" description="$2"
-  shift 2
-  local start=$SECONDS
-  until "$@" >/dev/null 2>&1; do
-    if ((SECONDS - start > timeout)); then
-      fail "timed out after ${timeout}s waiting for: ${description}"
-      return 1
-    fi
-    sleep 5
-  done
-  log "${description} after $((SECONDS - start))s"
 }
 
 # prints the node of a VM (the node named <VM> or <VM>.<domain>)
@@ -118,7 +97,7 @@ if [[ $# -gt 0 ]]; then
   masters=("$@")
 else
   # the VMs of the [masters] group in the hosts file
-  mapfile -t masters < <(ansible -i "${REPO_DIR}/hosts" masters --list-hosts 2>/dev/null | awk 'NR > 1 { print $1 }')
+  mapfile -t masters < <(inventory_hosts masters)
 fi
 if [[ ${#masters[@]} -eq 0 ]]; then
   echo "No masters found in ${REPO_DIR}/hosts" >&2
@@ -128,11 +107,4 @@ log "Testing failover of: ${masters[*]} (logs in ${LOG_DIR})"
 for master in "${masters[@]}"; do
   test_master "$master"
 done
-
-echo
-if [[ "$failures" -eq 0 ]]; then
-  log "Master failover OK (logs in ${LOG_DIR})"
-else
-  log "Master failover test failed: ${failures} failure(s) (logs in ${LOG_DIR})"
-  exit 1
-fi
+finish "Master failover" "$LOG_DIR"
