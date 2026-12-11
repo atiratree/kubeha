@@ -43,7 +43,7 @@ Flannel is not tied to Kubernetes releases. It only uses stable Kubernetes APIs 
 
 Run `make verify-pod-network` to verify the pod network with [scripts/verify-pod-network.sh](../scripts/verify-pod-network.sh).
 
-The script creates a test pod on every node (control-plane nodes included) in a randomly named namespace (`kubeha-pod-network-test-*`) and checks that:
+The script creates a test pod on every Ready node (control-plane nodes included, nodes that are not Ready are reported as failures) in a randomly named namespace (`kubeha-pod-network-test-*`) and checks that:
 
 1. every pod IP is from the pod CIDR of its node and the pod IPs are unique,
 2. the CNI configuration on every node, inspected by a privileged host network pod that runs the node tools (similar to `kubectl debug node/...`):

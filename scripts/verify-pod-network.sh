@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies the pod network of the cluster:
-#   1. a test pod runs on every node (control-plane nodes included)
+#   1. a test pod runs on every Ready node (control-plane nodes included), nodes that are not Ready are reported as failures
 #   2. every pod IP is from the pod CIDR of its node and pod IPs are unique
 #   3. the CNI configuration on every node (inspected by a privileged host network pod):
 #      - /etc/cni/net.d contains only the configs of the pod network plugin (no cri-o default configs)
@@ -281,16 +281,25 @@ EOF
   fi
 }
 
-# node name, internal IP and pod CIDR (the pod CIDR can be empty, so it is last)
+# node name, internal IP, Ready condition and pod CIDR (the pod CIDR can be empty, so it is last)
+# only Ready nodes are tested, the others are reported as failures
 nodes=()
+not_ready_nodes=()
 declare -A node_ip node_cidr
-while read -r name ip cidr; do
-  nodes+=("$name")
+while read -r name ip ready cidr; do
   node_ip[$name]="$ip"
   node_cidr[$name]="${cidr:-}"
-done < <(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{.spec.podCIDR}{"\n"}{end}')
+  if [[ "$ready" == "True" ]]; then
+    nodes+=("$name")
+  else
+    not_ready_nodes+=("$name")
+  fi
+done < <(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{.status.conditions[?(@.type=="Ready")].status}{" "}{.spec.podCIDR}{"\n"}{end}')
+for node in "${not_ready_nodes[@]}"; do
+  fail "${node} is not Ready, its checks are skipped"
+done
 if [[ ${#nodes[@]} -eq 0 ]]; then
-  echo "No nodes found" >&2
+  echo "No Ready nodes found" >&2
   exit 1
 fi
 
