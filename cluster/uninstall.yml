@@ -9,3 +9,15 @@
   - name: Remove images
     command:
       cmd: "crictl rmi  --all"
+  # kubeadm reset does not clean up the CNI configuration and network interfaces
+  - name: Remove pod network CNI config
+    shell: rm -f /etc/cni/net.d/*flannel*
+  - name: Remove pod network interfaces
+    shell: |
+      for iface in cni0 flannel.1; do
+        if ip link show "$iface" >/dev/null 2>&1; then ip link delete "$iface"; fi
+      done
+  - name: Remove flannel runtime data
+    file:
+      path: /run/flannel
+      state: absent

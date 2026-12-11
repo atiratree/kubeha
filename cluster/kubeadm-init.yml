@@ -11,7 +11,7 @@
     # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/control-plane-flags/
     - name: Initialize first master control-plane node
       command:
-        cmd: "kubeadm init --control-plane-endpoint=api-kube.kubeha.knet:{{ apiserver_port_frontend }} --apiserver-advertise-address={{ hostvars[inventory_hostname]['ansible_host'] }} --apiserver-bind-port={{ apiserver_port_backend }} --pod-network-cidr=10.0.0.0/8 --node-name={{ inventory_hostname }}.kubeha.knet --cri-socket=unix:///var/run/crio/crio.sock --upload-certs"
+        cmd: "kubeadm init --control-plane-endpoint=api-kube.kubeha.knet:{{ apiserver_port_frontend }} --apiserver-advertise-address={{ hostvars[inventory_hostname]['ansible_host'] }} --apiserver-bind-port={{ apiserver_port_backend }} --pod-network-cidr={{ pod_network_cidr }} --node-name={{ inventory_hostname }}.kubeha.knet --cri-socket=unix:///var/run/crio/crio.sock --upload-certs"
         creates: /etc/kubernetes/admin.conf
       register: kubeadmjoincommands_result
     - name: Store join commands

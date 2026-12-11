@@ -24,13 +24,15 @@ $\color{RedOrange}{Tested\ with\ Fedora\ 45\ guest\ VMs.}$
 8. Optionally regenerate ssh host keys in all the VMs: `rm /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart sshd`. Then remove the stale entries from `~/.ssh/known_hosts` (`ssh-keygen -R ${VM_IP}`) and prefix the next ansible command with `ANSIBLE_HOST_KEY_CHECKING=False` to add the new host keys and avoid `Host key verification failed.`
 9. Inspect vars.yaml for any customization (e.g. `k8s_install_minor_version`).
 10. Install the DNS servers: `ansible-playbook install-dns.yml`
-11. Install the cluster: `ansible-playbook install-cluster.yml`
+11. Install the cluster: `ansible-playbook install-cluster.yml`. This also installs the pod network (see [Pod Network](docs/pod-network.md)).
+    Verify the pod network with `scripts/verify-pod-network.sh`.
 12. Either add `dns` group IPs from the `./hosts` file as your DNS server, or add the following entry to your hosts file: `echo '192.168.150.2 api-kube.kubeha.knet' >> /etc/hosts`
 13. Use ./lifecycle and ./cluster scripts for management of the cluster.
 
 # Upgrading the Cluster
 
 Run `ansible-playbook cluster/upgrade-to-latest.yml` to upgrade the cluster, the system and its packages to the latest version.
+The pod network plugin is upgraded as well (see [Pod Network Upgrades](docs/pod-network.md#upgrades)).
 
 
 ### Upgrading or Downgrading the Cluster to a Specific Version

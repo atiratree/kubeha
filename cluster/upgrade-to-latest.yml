@@ -90,6 +90,8 @@
         dnf:
           name: "*"
           state: latest
+      - name: Configure CRI-O CNI (cri-o updates can restore its default CNI configs)
+        include_tasks: tasks/configure-crio-cni.yml
       - name: Restart kubelet service
         systemd:
           name: kubelet
@@ -107,3 +109,5 @@
           path: "/etc/kubernetes/admin.conf"
           state: absent
         when: ansible_facts['hostname'] in groups.workers
+# upgrade the pod network plugin after all nodes are upgraded (flannel_version in ../vars.yaml, "latest" upgrades to the newest release)
+- import_playbook: cni-flannel.yml

@@ -1,12 +1,3 @@
-apiserver_port_frontend: "8443"
-apiserver_port_backend: "6443"
-
-# WARNING: setting scheduler_with_ha_apiserver_connection to true might hurt during upgrades
-# (see https://kubernetes.io/releases/version-skew-policy/#kube-controller-manager-kube-scheduler-and-cloud-controller-manager)
-# overrides KCM and scheduler to use domain name instead of local API endpoint (upstream solution https://github.com/kubernetes/kubernetes/pull/94398)
-# https://github.com/kubernetes/kubeadm/issues/2271
-kcm_scheduler_with_ha_apiserver_connection: false
-
 # Kubernetes minor version used when installing the cluster.
 # Available versions can be listed with: dnf repoquery 'kubernetes1.*-kubeadm'
 # https://packages.fedoraproject.org/search?query=kubernetes1
@@ -15,6 +6,27 @@ k8s_install_minor_version: "1.37"
 # cluster/upgrade-downgrade-to-version.yml
 k8s_upgrade_version: "1.37.3"
 force_upgrade_downgrade: false
+
+apiserver_port_frontend: "8443"
+apiserver_port_backend: "6443"
+
+# pod network (CNI plugin)
+# pod IP range, must not overlap with the service range (kubeadm default 10.96.0.0/12) or the node network (192.168.150.0/24)
+pod_network_cidr: "10.244.0.0/16"
+# CNI plugin installed by cluster/install.yml: flannel
+cni_plugin: flannel
+# "latest" or a specific release, e.g. "v0.28.11" (https://github.com/flannel-io/flannel/releases)
+flannel_version: "latest"
+# host-gw: routes pod traffic directly between nodes, faster, requires all nodes in the same L2 network (true for the kubeha network)
+# vxlan: overlay network, works on any network (e.g. when nodes are in different L2 networks)
+flannel_backend: host-gw
+
+# WARNING: setting scheduler_with_ha_apiserver_connection to true might hurt during upgrades
+# (see https://kubernetes.io/releases/version-skew-policy/#kube-controller-manager-kube-scheduler-and-cloud-controller-manager)
+# overrides KCM and scheduler to use domain name instead of local API endpoint (upstream solution https://github.com/kubernetes/kubernetes/pull/94398)
+# https://github.com/kubernetes/kubeadm/issues/2271
+kcm_scheduler_with_ha_apiserver_connection: false
+
 
 # lifecycle/renew-certificates.yml
 # recreate kubelet client certificates even when they are not expired

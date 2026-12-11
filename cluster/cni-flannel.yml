@@ -1,0 +1,63 @@
+---
+# Pod network (flannel), see docs/pod-network.md
+# https://github.com/flannel-io/flannel
+# https://github.com/flannel-io/flannel/blob/master/Documentation/kubernetes.md
+# https://github.com/flannel-io/flannel/blob/master/Documentation/backends.md
+# https://kubernetes.io/docs/concepts/cluster-administration/addons/#networking-and-network-policy
+- name: Install/upgrade pod network (flannel)
+  hosts: masters[0]
+  vars_files:
+    - ../vars.yaml
+  vars:
+    flannel_manifest: "/root/kube-flannel-{{ flannel_release }}.yml"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+  - block:
+    # github redirects /releases/latest to /releases/tag/<version>
+    - name: Resolve latest flannel release
+      uri:
+        url: https://github.com/flannel-io/flannel/releases/latest
+        method: HEAD
+        follow_redirects: none
+        status_code: [301, 302]
+      register: flannel_latest
+      when: flannel_version == 'latest'
+    - name: Set flannel release
+      set_fact:
+        flannel_release: "{{ flannel_latest.location | basename if flannel_version == 'latest' else flannel_version }}"
+    - name: Download flannel manifest ({{ flannel_release }})
+      get_url:
+        url: "https://github.com/flannel-io/flannel/releases/download/{{ flannel_release }}/kube-flannel.yml"
+        dest: "{{ flannel_manifest }}"
+        mode: "0644"
+    # must match the --pod-network-cidr passed to kubeadm init
+    - name: Set flannel network to {{ pod_network_cidr }}
+      replace:
+        path: "{{ flannel_manifest }}"
+        regexp: '"Network": "[^"]*"'
+        replace: '"Network": "{{ pod_network_cidr }}"'
+    - name: Set flannel backend to {{ flannel_backend }}
+      replace:
+        path: "{{ flannel_manifest }}"
+        regexp: '"Type": "[^"]*"'
+        replace: '"Type": "{{ flannel_backend }}"'
+    # By default, flannel uses an address of the default interface, which can be the keepalived VIP on a master node.
+    # Other nodes would then route the pod CIDR of that node via the VIP, which breaks after a VIP failover.
+    # Use the node InternalIP (status.hostIP) instead. Any flannel flag can be set as a FLANNELD_* environment variable
+    # and --iface accepts an IP address: https://github.com/flannel-io/flannel/blob/master/Documentation/configuration.md
+    - name: Use the node IP for the traffic between the nodes (FLANNELD_IFACE)
+      replace:
+        path: "{{ flannel_manifest }}"
+        regexp: '^(        env:\n)(?!        - name: FLANNELD_IFACE\n)'
+        replace: "\\1        - name: FLANNELD_IFACE\n          valueFrom:\n            fieldRef:\n              fieldPath: status.hostIP\n"
+    - name: Apply flannel manifest
+      command:
+        cmd: "kubectl apply -f {{ flannel_manifest }}"
+      register: flannel_apply
+      changed_when: flannel_apply.stdout is search('created|configured')
+    - name: Wait for flannel to run on all nodes
+      command:
+        cmd: "kubectl -n kube-flannel rollout status daemonset/kube-flannel-ds --timeout=5m"
+      changed_when: false
+    when: cni_plugin == 'flannel'
