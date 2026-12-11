@@ -27,9 +27,12 @@ $\color{RedOrange}{Tested\ with\ Fedora\ 45\ guest\ VMs.}$
 9. Inspect vars.yaml for any customization (e.g. `k8s_install_minor_version`).
 10. Install the DNS servers: `make install-dns`
 11. Install the cluster: `make install-cluster`. This also installs the pod network (see [Pod Network](docs/pod-network.md)).
-    Verify the pod network with `make verify-pod-network`.
 12. Either add `dns` group IPs from the `./hosts` file as your DNS server, or add the following entry to your hosts file: `echo '192.168.150.2 api-kube.kubeha.knet' >> /etc/hosts`
-13. Manage the cluster with `make start-cluster`, `make shutdown-cluster` and the other targets listed by `make help`.
+13. Add the cluster kubeconfig to your `~/.bashrc` (run in the repository directory) and reload it: `echo "export KUBECONFIG=$(pwd)/auth/kubeconfig" >> ~/.bashrc && source ~/.bashrc`
+14. Run the tests, they use `kubectl` with the `KUBECONFIG` from the previous step:
+    - Verify the pod network with `make verify-pod-network`.
+    - Optionally test the failover of the master nodes with `scripts/tests/test-master-failover.sh` (shuts down one master VM at a time).
+15. Manage the cluster with `make start-cluster`, `make shutdown-cluster` and the other targets listed by `make help`.
 
 # Upgrading the Cluster
 
