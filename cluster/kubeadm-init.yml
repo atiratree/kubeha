@@ -9,9 +9,19 @@
     # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/create-cluster-kubeadm/
     # https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-init/
     # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/control-plane-flags/
+    # the kubeadm configuration file replaces the command line flags
+    - name: Write the kubeadm configuration
+      template:
+        src: templates/kubeadm-init-config.yaml.j2
+        dest: /etc/kubernetes/kubeadm-init-config.yaml
+        mode: "0600"
+    - name: Validate the kubeadm configuration
+      command:
+        cmd: kubeadm config validate --config /etc/kubernetes/kubeadm-init-config.yaml
+      changed_when: false
     - name: Initialize first master control-plane node
       command:
-        cmd: "kubeadm init --control-plane-endpoint=api-kube.kubeha.knet:{{ apiserver_port_frontend }} --apiserver-advertise-address={{ hostvars[inventory_hostname]['ansible_host'] }} --apiserver-bind-port={{ apiserver_port_backend }} --pod-network-cidr={{ pod_network_cidr }} --service-cidr={{ service_cidr }} --node-name={{ inventory_hostname }}.kubeha.knet --cri-socket=unix:///var/run/crio/crio.sock --upload-certs"
+        cmd: "kubeadm init --config /etc/kubernetes/kubeadm-init-config.yaml --upload-certs"
         creates: /etc/kubernetes/admin.conf
       register: kubeadmjoincommands_result
     - name: Store join commands

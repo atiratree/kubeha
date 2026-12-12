@@ -3,27 +3,34 @@
   hosts: masters[0]
   vars_files:
     - ../vars.yaml
-  vars:
-    kubeadm_init_arguments_part_one: "--control-plane-endpoint=api-kube.kubeha.knet:{{ apiserver_port_frontend }} --apiserver-advertise-address={{ hostvars[inventory_hostname]['ansible_host'] }}"
-    kubeadm_init_arguments_part_two: " --apiserver-bind-port={{ apiserver_port_backend }}"
   tasks:
   - block:
+    # the kubeadm configuration file replaces the command line flags
+    - name: Write the kubeadm configuration
+      template:
+        src: templates/kubeadm-init-config.yaml.j2
+        dest: /etc/kubernetes/kubeadm-init-config.yaml
+        mode: "0600"
+    - name: Validate the kubeadm configuration
+      command:
+        cmd: kubeadm config validate --config /etc/kubernetes/kubeadm-init-config.yaml
+      changed_when: false
     # iterate over kubeadm phases, so we can customize KCM and scheduler kubeconfig bellow
     - name: Initialize first master control-plane node (PHASE preflight)
       command:
-        cmd: "kubeadm init phase preflight --cri-socket=unix:///var/run/crio/crio.sock"
+        cmd: "kubeadm init phase preflight --config /etc/kubernetes/kubeadm-init-config.yaml"
         creates: /etc/kubernetes/admin.conf
     - name: Initialize first master control-plane node (PHASE certs all)
       command:
-        cmd: "kubeadm init phase certs all {{ kubeadm_init_arguments_part_one }}"
+        cmd: "kubeadm init phase certs all --config /etc/kubernetes/kubeadm-init-config.yaml"
         creates: /etc/kubernetes/pki/ca.crt
     - name: Initialize first master control-plane node (PHASE kubeconfig controller-manager)
       command:
-        cmd: "kubeadm init phase kubeconfig controller-manager {{ kubeadm_init_arguments_part_one }} {{ kubeadm_init_arguments_part_two }}"
+        cmd: "kubeadm init phase kubeconfig controller-manager --config /etc/kubernetes/kubeadm-init-config.yaml"
         creates: /etc/kubernetes/controller-manager.conf
     - name: Initialize first master control-plane node (PHASE kubeconfig scheduler)
       command:
-        cmd: "kubeadm init phase kubeconfig scheduler {{ kubeadm_init_arguments_part_one }} {{ kubeadm_init_arguments_part_two }}"
+        cmd: "kubeadm init phase kubeconfig scheduler --config /etc/kubernetes/kubeadm-init-config.yaml"
         creates: /etc/kubernetes/scheduler.conf
     # WARNING: this might hurt during upgrades (see https://kubernetes.io/releases/version-skew-policy/#kube-controller-manager-kube-scheduler-and-cloud-controller-manager)
     # overrides KCM and scheduler to use domain name instead of local API endpoint (upstream solution https://github.com/kubernetes/kubernetes/pull/94398)
@@ -38,7 +45,7 @@
         - /etc/kubernetes/scheduler.conf
     - name: Initialize first master control-plane node
       command:
-        cmd: "kubeadm init {{ kubeadm_init_arguments_part_one }} {{ kubeadm_init_arguments_part_two }} --pod-network-cidr={{ pod_network_cidr }} --service-cidr={{ service_cidr }} --node-name={{ inventory_hostname }}.kubeha.knet --cri-socket=unix:///var/run/crio/crio.sock --upload-certs"
+        cmd: "kubeadm init --config /etc/kubernetes/kubeadm-init-config.yaml --upload-certs"
         creates: /etc/kubernetes/admin.conf
       register: kubeadmjoincommands_result
     - name: Store join commands

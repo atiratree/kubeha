@@ -1,0 +1,21 @@
+# kubeadm configuration of the first control-plane node, managed by kubeha (cluster/templates/kubeadm-init-config.yaml.j2)
+# https://kubernetes.io/docs/reference/config-api/kubeadm-config.v1beta4/
+# https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/control-plane-flags/
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  # address and port of the API server of this node (haproxy on the masters listens on apiserver_port_frontend)
+  advertiseAddress: "{{ hostvars[inventory_hostname]['ansible_host'] }}"
+  bindPort: {{ apiserver_port_backend }}
+nodeRegistration:
+  name: "{{ inventory_hostname }}.kubeha.knet"
+  criSocket: unix:///var/run/crio/crio.sock
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+# the API server VIP (keepalived) and the haproxy port
+controlPlaneEndpoint: "api-kube.kubeha.knet:{{ apiserver_port_frontend }}"
+networking:
+  podSubnet: "{{ pod_network_cidr }}"
+  serviceSubnet: "{{ service_cidr }}"
+
