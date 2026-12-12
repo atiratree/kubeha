@@ -1,0 +1,8 @@
+---
+# ansible-lint configuration (make lint), includes the YAML checks (yamllint) and the playbook syntax check
+# https://ansible.readthedocs.io/projects/lint/configuring/
+exclude_paths:
+  - .claude/
+  - .idea/
+  - .tmp/
+  - auth/

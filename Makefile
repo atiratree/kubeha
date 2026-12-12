@@ -120,6 +120,11 @@ syntax-check: ## Check the syntax of all playbooks
 		echo "ok: $$playbook"; \
 	done
 
+.PHONY: lint
+lint: ## Lint the playbooks and YAML files with ansible-lint (install it first, see Readme)
+	@command -v ansible-lint >/dev/null || { echo "ansible-lint is not installed, e.g.: pip install --user ansible-lint"; exit 1; }
+	ansible-lint
+
 .PHONY: help
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make \033[36m<target>\033[0m [ANSIBLE_ARGS=...] [VMS=...]\n"} \

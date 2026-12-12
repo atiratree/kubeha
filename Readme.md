@@ -59,3 +59,9 @@ Run `make renew-cluster-certificates` to start the cluster and renew all control
 This also restarts the control-plane components, refreshes the local `auth/kubeconfig` and recreates expired kubelet client certificates.
 
 The API server certificates also contain the API server VIP address (`apiServer.certSANs` in `cluster/templates/kubeadm-init-config.yaml.j2`), so that clients can connect to the VIP without DNS.
+
+# Development
+
+- `make syntax-check` checks the syntax of all playbooks.
+- `make lint` lints the playbooks and YAML files with [ansible-lint](https://ansible.readthedocs.io/projects/lint/) (configuration in `.ansible-lint`).
+  ansible-lint is not packaged in Fedora, install it e.g. with `pip install --user ansible-lint`.
