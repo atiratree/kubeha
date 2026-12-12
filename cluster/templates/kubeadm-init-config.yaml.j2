@@ -18,4 +18,10 @@ controlPlaneEndpoint: "api-kube.kubeha.knet:{{ apiserver_port_frontend }}"
 networking:
   podSubnet: "{{ pod_network_cidr }}"
   serviceSubnet: "{{ service_cidr }}"
-
+apiServer:
+  # additional names of the API server certificate: the API server VIP address ([api] group in the hosts file),
+  # so that clients can connect to the VIP without DNS (kubeadm adds api-kube.kubeha.knet from controlPlaneEndpoint)
+  certSANs:
+{% for host in groups['api'] %}
+    - "{{ hostvars[host]['ansible_host'] }}"
+{% endfor %}
