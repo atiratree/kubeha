@@ -87,6 +87,16 @@
       regexp: '^dns='
       insertafter: '^[main]'
       line: 'dns=default'
+  # NetworkManager must not manage the interfaces of the pod network (CNI): the cni0 bridge, the veth interfaces of the pods,
+  # flannel.1 (vxlan backend) and cilium_*/lxc* (Cilium). Interfaces that do not exist are ignored.
+  # https://networkmanager.dev/docs/api/latest/NetworkManager.conf.html
+  - name: Prevent NetworkManager from managing the pod network interfaces
+    copy:
+      dest: /etc/NetworkManager/conf.d/kubeha-unmanaged-devices.conf
+      mode: "0644"
+      content: |
+        [keyfile]
+        unmanaged-devices+=interface-name:cni0;interface-name:veth*;interface-name:flannel.1;interface-name:cilium_*;interface-name:lxc*
   # resolver options (/etc/resolv.conf): the resolver tries the DNS servers in order and waits 5s for each by default,
   # so a failed first DNS server would delay every lookup on the node by up to 5s (see scripts/tests/test-dns-failover.sh)
   # - timeout:2: wait 2s for a DNS server before trying the next one
