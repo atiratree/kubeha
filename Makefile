@@ -12,6 +12,15 @@ VMS ?= dns:masters:workers
 
 .DEFAULT_GOAL := help
 
+# asks for a confirmation before a destructive target, CONFIRM=yes skips it
+# usage: $(call confirm,<what is deleted>) (the text must not contain commas)
+define confirm
+	@if [ "$(CONFIRM)" != "yes" ]; then \
+		read -r -p "$(1) Type 'yes' to continue: " answer; \
+		[ "$$answer" = "yes" ] || { echo "Aborted."; exit 1; }; \
+	fi
+endef
+
 ##@ Setup
 
 .PHONY: requirements
@@ -57,11 +66,12 @@ install-cluster: ## Install the cluster (including the pod network)
 	$(ANSIBLE_PLAYBOOK) install-cluster.yml $(ANSIBLE_ARGS)
 
 .PHONY: uninstall-cluster
-uninstall-cluster: ## Uninstall Kubernetes from the nodes (VMs are kept)
+uninstall-cluster: ## DESTRUCTIVE: uninstall Kubernetes from the nodes, VMs are kept (CONFIRM=yes skips the prompt)
+	$(call confirm,This uninstalls Kubernetes from all masters and workers: the cluster and its workloads and etcd data are deleted. The VMs are kept.)
 	$(ANSIBLE_PLAYBOOK) cluster/uninstall.yml $(ANSIBLE_ARGS)
 
 .PHONY: reinstall-cluster
-reinstall-cluster: uninstall-cluster install-cluster ## Uninstall and install the cluster again
+reinstall-cluster: uninstall-cluster install-cluster ## DESTRUCTIVE: uninstall and install the cluster again (CONFIRM=yes skips the prompt)
 
 .PHONY: install-flannel
 install-flannel: ## Install/upgrade the flannel pod network
@@ -97,10 +107,7 @@ shutdown-cluster: ## Stop Kubernetes and shut down the VMs
 
 .PHONY: delete-cluster-vms
 delete-cluster-vms: ## DESTRUCTIVE: delete the dns, master and worker VMs with their storage and the ssh keys (CONFIRM=yes skips the prompt)
-	@if [ "$(CONFIRM)" != "yes" ]; then \
-		read -r -p "This deletes all dns, master and worker VMs including their disks. Type 'yes' to continue: " answer; \
-		[ "$$answer" = "yes" ] || { echo "Aborted."; exit 1; }; \
-	fi
+	$(call confirm,This deletes all dns and master and worker VMs including their disks.)
 	$(ANSIBLE_PLAYBOOK) lifecycle/cleanup.yml $(ANSIBLE_ARGS)
 
 ##@ Development
