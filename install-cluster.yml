@@ -53,6 +53,34 @@
       content: |
         overlay
         br_netfilter
+  # kernel parameter minimums (sysctl_minimum_values in vars.yaml), only raised when the current value is lower,
+  # so that higher defaults of newer kernels are kept. Parameters that do not exist yet are skipped
+  # (e.g. nf_conntrack_max before the nf_conntrack module is loaded). Same approach as Kubespray.
+  - name: Read the current kernel parameters
+    command: "sysctl --ignore -n {{ item.key }}"
+    register: sysctl_current
+    changed_when: false
+    check_mode: false
+    loop: "{{ sysctl_minimum_values | dict2items }}"
+  - name: Raise kernel parameters lower than the minimum
+    ansible.posix.sysctl:
+      sysctl_file: /etc/sysctl.d/99-kubeha-sysctl.conf
+      name: "{{ item.item.key }}"
+      value: "{{ item.item.value }}"
+      state: present
+      reload: true
+    when: item.stdout | int < item.item.value | int
+    loop: "{{ sysctl_current.results | selectattr('stdout') }}"
+    loop_control:
+      label: "{{ item.item.key }}: {{ item.stdout }} -> {{ item.item.value }}"
+  # local ports are not assigned from the NodePort range (outgoing connections, services binding port 0)
+  - name: Reserve the NodePort range
+    ansible.posix.sysctl:
+      sysctl_file: /etc/sysctl.d/99-kubeha-sysctl.conf
+      name: net.ipv4.ip_local_reserved_ports
+      value: "{{ node_port_range }}"
+      state: present
+      reload: true
   - name: Update system
     dnf:
       name: "*"
