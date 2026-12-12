@@ -1,7 +1,7 @@
 ---
 - name: Start base VM
   hosts: localhost
-  gather_facts: no
+  gather_facts: false
   tasks:
     - name: Start base VM
       community.libvirt.virt:
@@ -9,46 +9,48 @@
         state: running
 - name: Prepare base VM
   hosts: base
-  gather_facts: no
+  gather_facts: false
   tasks:
     - name: Wait 120 seconds for a host to come up
-      wait_for_connection:
+      ansible.builtin.wait_for_connection:
         timeout: 120
     - name: Enable sshd
-      systemd:
+      ansible.builtin.systemd:
         name: sshd
         state: started
         enabled: true
     - name: Set grub timeout to 0
-      lineinfile:
+      ansible.builtin.lineinfile:
         path: /etc/default/grub
-        regexp: '^GRUB_TIMEOUT='
-        line: 'GRUB_TIMEOUT=0'
+        regexp: "^GRUB_TIMEOUT="
+        line: "GRUB_TIMEOUT=0"
     - name: Regenerate grub.cfg
-      command: grub2-mkconfig -o /boot/grub2/grub.cfg
+      ansible.builtin.command: grub2-mkconfig -o /boot/grub2/grub.cfg
+      changed_when: true
     - name: Turn off swap
-      copy:
+      ansible.builtin.copy:
         content: ""
         dest: /etc/systemd/zram-generator.conf
-        mode: 0555
+        mode: "0555"
     - name: Install [qemu-guest-agent]
-      dnf:
+      ansible.builtin.dnf:
         name: qemu-guest-agent
         state: latest
     - name: Start/enable qemu-guest-agent
-      systemd:
+      ansible.builtin.systemd:
         name: qemu-guest-agent
         state: started
         enabled: true
     - name: Clean dnf
-      command: dnf clean all
+      ansible.builtin.command: dnf clean all
+      changed_when: true
     - name: Delete cache files
-      file:
+      ansible.builtin.file:
         path: /var/cache/dnf
         state: absent
 - name: Stop base VM
   hosts: localhost
-  gather_facts: no
+  gather_facts: false
   tasks:
     - name: Stop base VM
       community.libvirt.virt:

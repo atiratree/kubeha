@@ -1,23 +1,38 @@
 ---
-- import_playbook: stop-force.yml
+- name: Stop Kubernetes
+  import_playbook: stop-force.yml
 - name: Uninstall Kubernetes
   hosts: workers:masters
   tasks:
-  - name: Remove kubernetes
-    command:
-      cmd: "kubeadm reset --cleanup-tmp-dir -f"
-  - name: Remove images
-    command:
-      cmd: "crictl rmi  --all"
-  # kubeadm reset does not clean up the CNI configuration and network interfaces
-  - name: Remove pod network CNI config
-    shell: rm -f /etc/cni/net.d/*flannel*
-  - name: Remove pod network interfaces
-    shell: |
-      for iface in cni0 flannel.1; do
-        if ip link show "$iface" >/dev/null 2>&1; then ip link delete "$iface"; fi
-      done
-  - name: Remove flannel runtime data
-    file:
-      path: /run/flannel
-      state: absent
+    - name: Remove kubernetes
+      ansible.builtin.command:
+        cmd: "kubeadm reset --cleanup-tmp-dir -f"
+      changed_when: true
+    - name: Remove images
+      ansible.builtin.command:
+        cmd: "crictl rmi --all"
+      changed_when: true
+    # kubeadm reset does not clean up the CNI configuration and network interfaces
+    - name: Find the pod network CNI config
+      ansible.builtin.find:
+        paths: /etc/cni/net.d
+        patterns: "*flannel*"
+      register: flannel_cni_files
+    - name: Remove the pod network CNI config
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ flannel_cni_files.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+    - name: Remove pod network interfaces
+      ansible.builtin.shell: |
+        for iface in cni0 flannel.1; do
+          if ip link show "$iface" >/dev/null 2>&1; then ip link delete "$iface"; echo "deleted $iface"; fi
+        done
+      register: removed_interfaces
+      changed_when: removed_interfaces.stdout | length > 0
+    - name: Remove flannel runtime data
+      ansible.builtin.file:
+        path: /run/flannel
+        state: absent

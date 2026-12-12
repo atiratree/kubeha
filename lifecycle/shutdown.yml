@@ -1,8 +1,9 @@
 ---
-- import_playbook: ../cluster/stop-force.yml
+- name: Stop Kubernetes
+  import_playbook: ../cluster/stop-force.yml
 - name: Shut down cluster
   hosts: localhost
-  gather_facts: no
+  gather_facts: false
   tasks:
     - name: Shut down workers
       community.libvirt.virt:

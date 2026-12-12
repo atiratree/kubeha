@@ -6,7 +6,7 @@
 #   ansible-playbook base/update-hosts.yml -e vms=base   # base VM
 - name: Start VMs and update their IP addresses in the hosts file
   hosts: "{{ vms | default('dns:masters:workers') }}"
-  gather_facts: no
+  gather_facts: false
   vars:
     libvirt_uri: qemu:///system
   tasks:
@@ -17,7 +17,7 @@
         uri: "{{ libvirt_uri }}"
       delegate_to: localhost
     - name: Wait for an IP address from the DHCP lease
-      command:
+      ansible.builtin.command:
         cmd: "virsh -c {{ libvirt_uri }} domifaddr {{ inventory_hostname }} --source lease"
       register: domifaddr
       until: domifaddr.stdout is search('ipv4')
@@ -29,9 +29,9 @@
     - name: Update IP address in the hosts file
       vars:
         vm_ip: "{{ domifaddr.stdout | regex_search('ipv4\\s+([0-9.]+)/', '\\1') | first }}"
-      lineinfile:
+      ansible.builtin.lineinfile:
         path: "{{ inventory_file }}"
-        regexp: '^{{ inventory_hostname }}\s'
+        regexp: "^{{ inventory_hostname }}\\s"
         line: "{{ inventory_hostname }} ansible_host={{ vm_ip }}"
       throttle: 1 # do not edit the hosts file in parallel
       delegate_to: localhost

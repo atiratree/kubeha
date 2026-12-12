@@ -6,3 +6,7 @@ exclude_paths:
   - .idea/
   - .tmp/
   - auth/
+skip_list:
+  # the playbooks install the newest packages on purpose (dnf state: latest), e.g. to update the system and
+  # the kubernetes/cri-o packages (see cluster/upgrade-to-latest.yml)
+  - package-latest

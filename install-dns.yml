@@ -1,9 +1,10 @@
 ---
 # check the inventory and vars.yaml before changing anything
-- import_playbook: cluster/validate.yml
+- name: Validate the inventory and the variables
+  import_playbook: cluster/validate.yml
 - name: Start DNS servers
   hosts: localhost
-  gather_facts: no
+  gather_facts: false
   tasks:
     - name: Start DNS servers
       community.libvirt.virt:
@@ -12,47 +13,51 @@
       loop: "{{ groups.dns }}"
 - name: Wait for DNS servers to come up
   hosts: dns
-  gather_facts: yes
+  gather_facts: true
   vars:
     main_interface: "{{ ansible_facts['interfaces'] | select('match', '^en') | first }}"
   tasks:
     - name: Wait 120 seconds for a host to come up
-      wait_for_connection:
+      ansible.builtin.wait_for_connection:
         timeout: 120
     - name: Set a hostname
-      hostname:
+      ansible.builtin.hostname:
         name: "{{ inventory_hostname }}"
     - name: Update system
-      dnf:
+      ansible.builtin.dnf:
         name: "*"
         state: latest
-    - name: disable systemd-resolved
-      systemd:
+    - name: Disable systemd-resolved
+      ansible.builtin.systemd:
         name: systemd-resolved
         state: stopped
         enabled: false
     - name: Empty /etc/resolv.conf to reset systemd-resolved config
-      copy:
+      ansible.builtin.copy:
         content: ""
         dest: /etc/resolv.conf
-        mode: 0755
+        mode: "0755"
     - name: Set Default DNS backend to NetworkManager
-      lineinfile:
+      ansible.builtin.lineinfile:
         path: /etc/NetworkManager/NetworkManager.conf
-        regexp: '^dns='
-        insertafter: '^[main]'
-        line: 'dns=default'
+        regexp: "^dns="
+        insertafter: "^[main]"
+        line: "dns=default"
     - name: Reboot to apply changes
-      reboot:
+      ansible.builtin.reboot:
     - name: Install bind
-      dnf:
+      ansible.builtin.dnf:
         name:
           - bind
           - bind-utils
         state: latest
     - name: Configure BIND for Internal Network
-      copy:
+      ansible.builtin.copy:
         dest: "/etc/named.conf"
+        # same as the bind package, named reads it through the group
+        owner: root
+        group: named
+        mode: "0640"
         # https://www.server-world.info/en/note?os=Fedora_45&p=dns&f=1
         content: |
           //
@@ -60,50 +65,50 @@
           //
           // See /usr/share/doc/bind*/sample/ for example named configuration files.
           //
-          
+
           # add : set ACL entry for local network
           acl internal-network {
             192.168.150.0/24;
           };
 
           options {
-          	listen-on port 53 { any; };
-          	listen-on-v6 port 53 { any; };
-          	directory 	"/var/named";
-          	dump-file 	"/var/named/data/cache_dump.db";
-          	statistics-file "/var/named/data/named_stats.txt";
-          	memstatistics-file "/var/named/data/named_mem_stats.txt";
-          	secroots-file	"/var/named/data/named.secroots";
-          	recursing-file	"/var/named/data/named.recursing";
+              listen-on port 53 { any; };
+              listen-on-v6 port 53 { any; };
+              directory     "/var/named";
+              dump-file     "/var/named/data/cache_dump.db";
+              statistics-file "/var/named/data/named_stats.txt";
+              memstatistics-file "/var/named/data/named_mem_stats.txt";
+              secroots-file    "/var/named/data/named.secroots";
+              recursing-file    "/var/named/data/named.recursing";
             # add local network set on [acl] section above
             # network range you allow to recive queries from hosts
-          	allow-query     { localhost; internal-network; };
+              allow-query     { localhost; internal-network; };
             # network range you allow to transfer zone files to clients
             # add secondary DNS servers if it exist
             allow-transfer  { localhost; };
 
-          	/* 
-          	 - If you are building an AUTHORITATIVE DNS server, do NOT enable recursion.
-          	 - If you are building a RECURSIVE (caching) DNS server, you need to enable 
-          	   recursion. 
-          	 - If your recursive DNS server has a public IP address, you MUST enable access 
-          	   control to limit queries to your legitimate users. Failing to do so will
-          	   cause your server to become part of large scale DNS amplification 
-          	   attacks. Implementing BCP38 within your network would greatly
-          	   reduce such attack surface 
-          	*/
-          	recursion yes;
+              /*
+               - If you are building an AUTHORITATIVE DNS server, do NOT enable recursion.
+               - If you are building a RECURSIVE (caching) DNS server, you need to enable
+                 recursion.
+               - If your recursive DNS server has a public IP address, you MUST enable access
+                 control to limit queries to your legitimate users. Failing to do so will
+                 cause your server to become part of large scale DNS amplification
+                 attacks. Implementing BCP38 within your network would greatly
+                 reduce such attack surface
+              */
+              recursion yes;
 
-          	dnssec-validation yes;
+              dnssec-validation yes;
 
-          	managed-keys-directory "/var/named/dynamic";
-          	geoip-directory "/usr/share/GeoIP";
+              managed-keys-directory "/var/named/dynamic";
+              geoip-directory "/usr/share/GeoIP";
 
-          	pid-file "/run/named/named.pid";
-          	session-keyfile "/run/named/session.key";
+              pid-file "/run/named/named.pid";
+              session-keyfile "/run/named/session.key";
 
-          	/* https://fedoraproject.org/wiki/Changes/CryptoPolicy */
-          	include "/etc/crypto-policies/back-ends/bind.config";
+              /* https://fedoraproject.org/wiki/Changes/CryptoPolicy */
+              include "/etc/crypto-policies/back-ends/bind.config";
           };
 
           logging {
@@ -114,8 +119,8 @@
           };
 
           zone "." IN {
-          	type hint;
-          	file "named.ca";
+              type hint;
+              file "named.ca";
           };
 
           include "/etc/named.rfc1912.zones";
@@ -132,17 +137,18 @@
             file "150.168.192.db";
             allow-update { none; };
           };
-    - name: use IPv4 only
-      lineinfile:
+    - name: Use IPv4 only
+      ansible.builtin.lineinfile:
         path: /etc/sysconfig/named
-        regexp: '^OPTIONS='
+        regexp: "^OPTIONS="
         line: 'OPTIONS="-4"'
     - name: Configure forward resolution for kubeha.knet.zone
-      copy:
+      ansible.builtin.copy:
         dest: "/var/named/kubeha.knet.zone"
+        mode: "0644"
         # https://www.server-world.info/en/note?os=Fedora_45&p=dns&f=3
-        content: |
-          
+        content: |2
+
           $TTL 86400
           @   IN  SOA     {{ inventory_hostname }}.kubeha.knet. root.kubeha.knet. (
                   2023040101  ;Serial
@@ -152,18 +158,19 @@
                   86400       ;Minimum TTL
           )
                   IN  NS      {{ inventory_hostname }}.kubeha.knet.
-                  IN  A       {{hostvars[inventory_hostname]['ansible_host'] }}
+                  IN  A       {{ hostvars[inventory_hostname]['ansible_host'] }}
                   IN  MX 10   {{ inventory_hostname }}.kubeha.knet.
-          
+
           {% for host in groups.dns + groups.api + groups.masters + groups.workers %}
-          {{ host }}     IN  A       {{hostvars[host]['ansible_host']}}
+          {{ host }}     IN  A       {{ hostvars[host]['ansible_host'] }}
           {% endfor %}
     - name: Configure reverse resolution for 150.168.192.db
-      copy:
+      ansible.builtin.copy:
         dest: "/var/named/150.168.192.db"
+        mode: "0644"
         # https://www.server-world.info/en/note?os=Fedora_45&p=dns&f=3
-        content: |
-  
+        content: |2
+
           $TTL 86400
           @   IN  SOA     {{ inventory_hostname }}.kubeha.knet. root.kubeha.knet. (
                   2023040101  ;Serial
@@ -172,17 +179,17 @@
                   604800      ;Expire
                   86400       ;Minimum TTL
           )
-                  IN  NS      {{ inventory_hostname }}.kubeha.knet.  
+                  IN  NS      {{ inventory_hostname }}.kubeha.knet.
           {% for host in groups.dns + groups.api + groups.masters + groups.workers %}
-          {{hostvars[host]['ansible_host'].split(".")[3]}}      IN  PTR     {{ host }}.kubeha.knet.
+          {{ hostvars[host]['ansible_host'].split(".")[3] }}      IN  PTR     {{ host }}.kubeha.knet.
           {% endfor %}
     - name: Start/enable named (BIND)
-      systemd:
+      ansible.builtin.systemd:
         name: named
         state: started
         enabled: true
     # https://www.server-world.info/en/note?os=Fedora_45&p=dns&f=4
-    - name: permit traffic in default zone for DNS
+    - name: Permit traffic in default zone for DNS
       ansible.posix.firewalld:
         service: dns
         permanent: true
@@ -197,15 +204,15 @@
         dns4_ignore_auto: true
         dns6_ignore_auto: true
         state: present
-    - name: restart NetworkManager
-      systemd:
+    - name: Restart NetworkManager
+      ansible.builtin.systemd:
         name: NetworkManager
         state: restarted
       register: restartnetworkmanager
       changed_when: 'restartnetworkmanager.state != "started"'
     - name: Test DNS resolution
       # dig {{ item }}
-      command: "nslookup {{ item }}.kubeha.knet"
+      ansible.builtin.command: "nslookup {{ item }}.kubeha.knet"
       register: testdnsresolution
-      changed_when: 'testdnsresolution.rc != 0'
-      loop: '{{ groups.dns + groups.api + groups.masters + groups.workers }}'
+      changed_when: "testdnsresolution.rc != 0"
+      loop: "{{ groups.dns + groups.api + groups.masters + groups.workers }}"

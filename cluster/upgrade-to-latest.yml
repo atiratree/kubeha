@@ -1,115 +1,137 @@
 ---
 # check the inventory and vars.yaml before changing anything
-- import_playbook: validate.yml
+- name: Validate the inventory and the variables
+  import_playbook: validate.yml
 - name: Upgrade to latest Kubernetes
   hosts: masters:workers
   serial: 1
   vars_files:
     - ../vars.yaml
   vars:
-    kubeadm_upgrade_sub_cmd_force_options: "{% if force_upgrade_downgrade %}--ignore-preflight-errors=all{% else %}{% endif %}" #
+    kubeadm_upgrade_sub_cmd_force_options: "{% if force_upgrade_downgrade %}--ignore-preflight-errors=all{% else %}{% endif %}"
     kubeadm_upgrade_sub_cmd_force_options_master1: "{% if force_upgrade_downgrade %}--force{% else %}{% endif %}"
-    kubeadm_upgrade_sub_cmd: "{% if inventory_hostname == groups.masters[0] %}apply --yes {{ kubeadm_upgrade_sub_cmd_force_options_master1 }}{% else %}node{% endif %}" # master-1 should be run with "apply", the rest with "node"
+    # master-1 should be run with "apply", the rest with "node"
+    kubeadm_upgrade_sub_cmd: "{{ ('apply --yes ' ~ kubeadm_upgrade_sub_cmd_force_options_master1) if inventory_hostname == groups.masters[0] else 'node' }}"
   tasks:
-  - block:
-      - name: Ensure temp kubeconfig for workers
-        copy:
-          src: "../auth/kubeconfig"
-          dest: "/etc/kubernetes/admin.conf"
-        when: ansible_facts['hostname'] in groups.workers
-      - name: kubectl drain --ignore-daemonsets --timeout=5m
-        command:
-          cmd: "kubectl drain --kubeconfig=/etc/kubernetes/admin.conf --ignore-daemonsets --delete-emptydir-data --force --timeout=5m {{ inventory_hostname }}.kubeha.knet"
-        register: out
-      - debug: var=out.stdout_lines
-      - name: Remove kubernetes packages for older versions in favor of the latest ones
-        dnf:
-          name:
-            - kubeadm
-            - kubelet
-            - kubectl
-          autoremove: true
-          state: absent
-      - name: Delete old repo for kubernetes packages
-        file:
-          path: "/etc/yum.repos.d/kubernetes.repo"
-          state: absent
-      # Fedora ships versioned packages (kubernetesX.Y, kubernetesX.Y-kubeadm, ...), pick the newest available minor version
-      # https://packages.fedoraproject.org/search?query=kubernetes1
-      - name: Obtain latest available kubernetes minor version
-        shell: |
-          set -o pipefail
-          dnf repoquery -q --latest-limit=1 --qf '%{version}\n' 'kubernetes1.*-kubeadm' | sort -V | tail -1 | cut -d. -f1,2
-        register: latest_k8s_minor_version_obj
-        changed_when: false
-      # replaces the older versioned packages (kubernetes, kubeadm, kubectl, cri-o, cri-tools) which conflict with the new ones
-      - name: Update kubeadm, kubelet, kubectl, cri-o and cri-tools ({{ latest_k8s_minor_version_obj.stdout }})
-        dnf:
-          name:
-            - cri-o{{ latest_k8s_minor_version_obj.stdout }}
-            - cri-tools{{ latest_k8s_minor_version_obj.stdout }}
-            - kubernetes{{ latest_k8s_minor_version_obj.stdout }}
-            - kubernetes{{ latest_k8s_minor_version_obj.stdout }}-kubeadm
-            - kubernetes{{ latest_k8s_minor_version_obj.stdout }}-client
-          state: latest
-          allowerasing: true
-      - name: Start cri-o service if not running
-        systemd:
-          name: crio
-          daemon_reload: true
-          state: started
-          enabled: true
-      - name: Start kubelet service if not running
-        systemd:
-          name: kubelet
-          state: started
-          enabled: true
-      - name: Obtain latest kubernetes version
-        command:
-          cmd: "kubeadm version -o short"
-        register: latest_k8s_version_obj
-      - name: Wait for 5s for kubelet to be running
-        pause:
-          seconds: 5
-      # https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/
-      - name: kubeadm upgrade {{ kubeadm_upgrade_sub_cmd }} {{ latest_k8s_version_obj.stdout }} {{ kubeadm_upgrade_sub_cmd_force_options }}
-        vars:
-          kubeadm_upgrade_latest_k8s_version: "{% if inventory_hostname == groups.masters[0] %}{{ latest_k8s_version_obj.stdout }}{% else %}{% endif %}"
-        shell: |
-          #!/bin/env bash
-          kubeadm upgrade {{ kubeadm_upgrade_sub_cmd }} {{ kubeadm_upgrade_latest_k8s_version }} {{ kubeadm_upgrade_sub_cmd_force_options }} 2>&1 | tee /tmp/kubeadm_upgrade.log
-          exit_code="${PIPESTATUS[0]}"
-          if [[ "{{ force_upgrade_downgrade }}" == "True" ]]; then
-            if cat /tmp/kubeadm_upgrade.log | grep -q "FATAL post-upgrade error"; then
-              # ignore post-upgrade errors
-              exit 0
+    - name: Upgrade the node
+      block:
+        - name: Ensure temp kubeconfig for workers
+          ansible.builtin.copy:
+            src: "../auth/kubeconfig"
+            dest: "/etc/kubernetes/admin.conf"
+            # cluster admin credentials
+            mode: "0600"
+          when: ansible_facts['hostname'] in groups.workers
+        - name: Kubectl drain --ignore-daemonsets --timeout=5m
+          ansible.builtin.command:
+            cmd: >-
+              kubectl drain --kubeconfig=/etc/kubernetes/admin.conf --ignore-daemonsets --delete-emptydir-data --force --timeout=5m
+              {{ inventory_hostname }}.kubeha.knet
+          register: out
+          changed_when: true
+        - name: Show the drain output
+          ansible.builtin.debug:
+            var: out.stdout_lines
+        - name: Remove kubernetes packages for older versions in favor of the latest ones
+          ansible.builtin.dnf:
+            name:
+              - kubeadm
+              - kubelet
+              - kubectl
+            autoremove: true
+            state: absent
+        - name: Delete old repo for kubernetes packages
+          ansible.builtin.file:
+            path: "/etc/yum.repos.d/kubernetes.repo"
+            state: absent
+        # Fedora ships versioned packages (kubernetesX.Y, kubernetesX.Y-kubeadm, ...), pick the newest available minor version
+        # https://packages.fedoraproject.org/search?query=kubernetes1
+        - name: Obtain latest available kubernetes minor version
+          ansible.builtin.shell: |
+            set -o pipefail
+            dnf repoquery -q --latest-limit=1 --qf '%{version}\n' 'kubernetes1.*-kubeadm' | sort -V | tail -1 | cut -d. -f1,2
+          register: latest_k8s_minor_version_obj
+          changed_when: false
+        # replaces the older versioned packages (kubernetes, kubeadm, kubectl, cri-o, cri-tools) which conflict with the new ones
+        - name: Update kubeadm, kubelet, kubectl, cri-o and cri-tools ({{ latest_k8s_minor_version_obj.stdout }})
+          ansible.builtin.dnf:
+            name:
+              - cri-o{{ latest_k8s_minor_version_obj.stdout }}
+              - cri-tools{{ latest_k8s_minor_version_obj.stdout }}
+              - kubernetes{{ latest_k8s_minor_version_obj.stdout }}
+              - kubernetes{{ latest_k8s_minor_version_obj.stdout }}-kubeadm
+              - kubernetes{{ latest_k8s_minor_version_obj.stdout }}-client
+            state: latest
+            allowerasing: true
+        - name: Start cri-o service if not running
+          ansible.builtin.systemd:
+            name: crio
+            daemon_reload: true
+            state: started
+            enabled: true
+        - name: Start kubelet service if not running
+          ansible.builtin.systemd:
+            name: kubelet
+            state: started
+            enabled: true
+        - name: Obtain latest kubernetes version
+          ansible.builtin.command:
+            cmd: "kubeadm version -o short"
+          register: latest_k8s_version_obj
+          changed_when: false
+        - name: Wait for 5s for kubelet to be running
+          ansible.builtin.pause:
+            seconds: 5
+        # https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/
+        - name: Kubeadm upgrade {{ [kubeadm_upgrade_sub_cmd, latest_k8s_version_obj.stdout, kubeadm_upgrade_sub_cmd_force_options] | join(' ') }}
+          vars:
+            kubeadm_upgrade_latest_k8s_version: "{% if inventory_hostname == groups.masters[0] %}{{ latest_k8s_version_obj.stdout }}{% else %}{% endif %}"
+          # bash: PIPESTATUS keeps the exit code of kubeadm, the output is also written to a log file
+          ansible.builtin.shell: |
+            set -o pipefail
+            kubeadm upgrade {{ kubeadm_upgrade_sub_cmd }} {{ kubeadm_upgrade_latest_k8s_version }} {{ kubeadm_upgrade_sub_cmd_force_options }} 2>&1 \
+              | tee /tmp/kubeadm_upgrade.log
+            exit_code="${PIPESTATUS[0]}"
+            if [[ "{{ force_upgrade_downgrade }}" == "True" ]]; then
+              if cat /tmp/kubeadm_upgrade.log | grep -q "FATAL post-upgrade error"; then
+                # ignore post-upgrade errors
+                exit 0
+              fi
             fi
-          fi
-          exit $exit_code
-        register: out
-      - debug: var=out.stdout_lines
-      - name: Update system (including kubelet, kubectl)
-        dnf:
-          name: "*"
-          state: latest
-      - name: Configure CRI-O CNI (cri-o updates can restore its default CNI configs)
-        include_tasks: network/configure-crio-cni.yml
-      - name: Restart kubelet service
-        systemd:
-          name: kubelet
-          daemon_reload: true
-          state: restarted
-          enabled: true
-      - name: Make node schedulable again - kubectl uncordon
-        command:
-          cmd: "kubectl uncordon --kubeconfig=/etc/kubernetes/admin.conf {{ inventory_hostname }}.kubeha.knet"
-        register: out
-      - debug: var=out.stdout_lines
-    always:
-      - name: Delete temp kubeconfig for workers
-        file:
-          path: "/etc/kubernetes/admin.conf"
-          state: absent
-        when: ansible_facts['hostname'] in groups.workers
+            exit $exit_code
+          args:
+            executable: /bin/bash
+          register: out
+          changed_when: true
+        - name: Show the kubeadm upgrade output
+          ansible.builtin.debug:
+            var: out.stdout_lines
+        - name: Update system (including kubelet, kubectl)
+          ansible.builtin.dnf:
+            name: "*"
+            state: latest
+        - name: Configure CRI-O CNI (cri-o updates can restore its default CNI configs)
+          ansible.builtin.include_tasks: network/configure-crio-cni.yml
+        - name: Restart kubelet service
+          ansible.builtin.systemd:
+            name: kubelet
+            daemon_reload: true
+            state: restarted
+            enabled: true
+        - name: Make node schedulable again - kubectl uncordon
+          ansible.builtin.command:
+            cmd: "kubectl uncordon --kubeconfig=/etc/kubernetes/admin.conf {{ inventory_hostname }}.kubeha.knet"
+          register: out
+          changed_when: "'already uncordoned' not in out.stdout"
+        - name: Show the uncordon output
+          ansible.builtin.debug:
+            var: out.stdout_lines
+      always:
+        - name: Delete temp kubeconfig for workers
+          ansible.builtin.file:
+            path: "/etc/kubernetes/admin.conf"
+            state: absent
+          when: ansible_facts['hostname'] in groups.workers
 # upgrade the pod network plugin after all nodes are upgraded (flannel_version in ../vars.yaml, "latest" upgrades to the newest release)
-- import_playbook: network/install-flannel.yml
+- name: Upgrade the pod network
+  import_playbook: network/install-flannel.yml

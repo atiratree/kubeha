@@ -1,18 +1,20 @@
 ---
 - name: Cleanup and free cluster resoures
   hosts: localhost
-  gather_facts: no
+  gather_facts: false
   tasks:
     - name: Destroy masters, workers and dns machines
-      command: virsh destroy {{ item }}
+      ansible.builtin.command: virsh destroy {{ item }}
       register: result
+      changed_when: result.rc == 0
       failed_when:
         - result.rc != 0
         - '"failed to get domain" not in result.stderr'
       loop: "{{ groups.masters + groups.workers + groups.dns }}"
     - name: Undefine masters, workers and dns machines
-      command: virsh undefine {{ item }} --remove-all-storage
+      ansible.builtin.command: virsh undefine {{ item }} --remove-all-storage
       register: result
+      changed_when: result.rc == 0
       failed_when:
         - result.rc != 0
         - '"failed to get domain" not in result.stderr'

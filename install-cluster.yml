@@ -1,21 +1,25 @@
 ---
 # check the inventory and vars.yaml before changing anything
-- import_playbook: cluster/validate.yml
-- import_playbook: lifecycle/start.yml
+- name: Validate the inventory and the variables
+  import_playbook: cluster/validate.yml
+- name: Start the VMs
+  import_playbook: lifecycle/start.yml
 - name: Pre-flight checks
   hosts: dns:masters:workers
   tasks:
-    - name: check product uuid
-      command: dmidecode -s system-uuid
+    - name: Check product uuid
+      ansible.builtin.command: dmidecode -s system-uuid
       register: product_uuid
-    - name: Fail when system-uuid are not unique across all machines
+      changed_when: false
+    # run_once is only unreliable with the free strategy, the playbooks use the default linear strategy
+    - name: Fail when system-uuid are not unique across all machines  # noqa: run-once[task]
       vars:
         uuids: "{{ ansible_play_hosts | map('extract', hostvars, 'product_uuid') | map(attribute='stdout') | list }}"
-      fail:
+      ansible.builtin.fail:
         msg: "system-uuid are not unique across all machines {{ uuids }}"
-      run_once: yes
+      run_once: true
       when: uuids | unique | length != uuids | length
-    - name: Fail when mac addresses are not unique across all machines
+    - name: Fail when mac addresses are not unique across all machines  # noqa: run-once[task]
       vars:
         mac_addresses: >-
           {%- set results = [] -%}
@@ -25,9 +29,9 @@
           {%-   endfor -%}
           {%- endfor -%}
           {{ results }}
-      fail:
+      ansible.builtin.fail:
         msg: "mac addresses are not unique across all machines {{ mac_addresses }}"
-      run_once: yes
+      run_once: true
       when: mac_addresses | unique | length != mac_addresses | length
 # https://www.server-world.info/en/note?os=Fedora_45&p=kubernetes&f=1
 # https://kubernetes.io/docs/setup/production-environment/container-runtimes/
@@ -39,113 +43,115 @@
     main_interface: "{{ ansible_facts['interfaces'] | select('match', '^en') | first }}"
     dns_ips: "{{ groups.dns | map('extract', hostvars, 'ansible_host') }}"
   tasks:
-  - name: Set a hostname
-    hostname:
-      name: "{{ inventory_hostname }}"
-  - name: Forwarding IPv4 and letting iptables see bridged traffic (1)
-    copy:
-      dest: "/etc/sysctl.d/99-k8s-cri.conf"
-      content: |
-        net.bridge.bridge-nf-call-iptables=1
-        net.ipv4.ip_forward=1
-        net.bridge.bridge-nf-call-ip6tables=1
-  - name: Forwarding IPv4 and letting iptables see bridged traffic (2)
-    copy:
-      dest: "/etc/modules-load.d/k8s.conf"
-      content: |
-        overlay
-        br_netfilter
-  # kernel parameter minimums (sysctl_minimum_values in vars.yaml), only raised when the current value is lower,
-  # so that higher defaults of newer kernels are kept. Parameters that do not exist yet are skipped
-  # (e.g. nf_conntrack_max before the nf_conntrack module is loaded). Same approach as Kubespray.
-  - name: Read the current kernel parameters
-    command: "sysctl --ignore -n {{ item.key }}"
-    register: sysctl_current
-    changed_when: false
-    check_mode: false
-    loop: "{{ sysctl_minimum_values | dict2items }}"
-  - name: Raise kernel parameters lower than the minimum
-    ansible.posix.sysctl:
-      sysctl_file: /etc/sysctl.d/99-kubeha-sysctl.conf
-      name: "{{ item.item.key }}"
-      value: "{{ item.item.value }}"
-      state: present
-      reload: true
-    when: item.stdout | int < item.item.value | int
-    loop: "{{ sysctl_current.results | selectattr('stdout') }}"
-    loop_control:
-      label: "{{ item.item.key }}: {{ item.stdout }} -> {{ item.item.value }}"
-  # local ports are not assigned from the NodePort range (outgoing connections, services binding port 0)
-  - name: Reserve the NodePort range
-    ansible.posix.sysctl:
-      sysctl_file: /etc/sysctl.d/99-kubeha-sysctl.conf
-      name: net.ipv4.ip_local_reserved_ports
-      value: "{{ node_port_range }}"
-      state: present
-      reload: true
-  - name: Update system
-    dnf:
-      name: "*"
-      state: latest
-  # the SELinux policies for keepalived and the k8s components below are kept, so that enforcing mode can be used as well
-  - name: Set SELinux mode to {{ selinux_state }}
-    ansible.posix.selinux:
-      policy: targeted
-      state: "{{ selinux_state }}"
-  - name: check kernel args
-    command: grubby --info=0
-    register: grubby_entry0
-    changed_when: False
-  - name: disable firewalld
-    systemd:
-      name: firewalld
-      state: stopped
-      enabled: false
-  - name: disable systemd-resolved
-    systemd:
-      name: systemd-resolved
-      state: stopped
-      enabled: false
-  - name: Empty /etc/resolv.conf to reset systemd-resolved config
-    copy:
-      content: ""
-      dest: /etc/resolv.conf
-      mode: 0755
-  - name: Set Default DNS backend to NetworkManager
-    lineinfile:
-      path: /etc/NetworkManager/NetworkManager.conf
-      regexp: '^dns='
-      insertafter: '^[main]'
-      line: 'dns=default'
-  # NetworkManager must not manage the interfaces of the pod network (CNI): the cni0 bridge, the veth interfaces of the pods,
-  # flannel.1 (vxlan backend) and cilium_*/lxc* (Cilium). Interfaces that do not exist are ignored.
-  # https://networkmanager.dev/docs/api/latest/NetworkManager.conf.html
-  - name: Prevent NetworkManager from managing the pod network interfaces
-    copy:
-      dest: /etc/NetworkManager/conf.d/kubeha-unmanaged-devices.conf
-      mode: "0644"
-      content: |
-        [keyfile]
-        unmanaged-devices+=interface-name:cni0;interface-name:veth*;interface-name:flannel.1;interface-name:cilium_*;interface-name:lxc*
-  # resolver options (/etc/resolv.conf): the resolver tries the DNS servers in order and waits 5s for each by default,
-  # so a failed first DNS server would delay every lookup on the node by up to 5s (see scripts/tests/test-dns-failover.sh)
-  # - timeout:2: wait 2s for a DNS server before trying the next one
-  # - attempts:2: number of rounds over all DNS servers before giving up
-  # same as the Kubespray defaults (dns_timeout, dns_attempts)
-  # https://man7.org/linux/man-pages/man5/resolv.conf.5.html
-  - name: Add IPv4 DNS server addresses and ignore auto DNS addresses from dhcp
-    community.general.nmcli:
-      type: ethernet
-      conn_name: "{{ main_interface }}"
-      dns4: '{{ dns_ips }}'
-      dns4_options:
-        - timeout:2
-        - attempts:2
-      dns4_ignore_auto: true
-      dns6_ignore_auto: true
-      state: present
-  - name: Reboot to apply changes
-    reboot:
+    - name: Set a hostname
+      ansible.builtin.hostname:
+        name: "{{ inventory_hostname }}"
+    - name: Forwarding IPv4 and letting iptables see bridged traffic (1)
+      ansible.builtin.copy:
+        dest: "/etc/sysctl.d/99-k8s-cri.conf"
+        mode: "0644"
+        content: |
+          net.bridge.bridge-nf-call-iptables=1
+          net.ipv4.ip_forward=1
+          net.bridge.bridge-nf-call-ip6tables=1
+    - name: Forwarding IPv4 and letting iptables see bridged traffic (2)
+      ansible.builtin.copy:
+        dest: "/etc/modules-load.d/k8s.conf"
+        mode: "0644"
+        content: |
+          overlay
+          br_netfilter
+    # kernel parameter minimums (sysctl_minimum_values in vars.yaml), only raised when the current value is lower,
+    # so that higher defaults of newer kernels are kept. Parameters that do not exist yet are skipped
+    # (e.g. nf_conntrack_max before the nf_conntrack module is loaded). Same approach as Kubespray.
+    - name: Read the current kernel parameters
+      ansible.builtin.command: "sysctl --ignore -n {{ item.key }}"
+      register: sysctl_current
+      changed_when: false
+      check_mode: false
+      loop: "{{ sysctl_minimum_values | dict2items }}"
+    - name: Raise kernel parameters lower than the minimum
+      ansible.posix.sysctl:
+        sysctl_file: /etc/sysctl.d/99-kubeha-sysctl.conf
+        name: "{{ item.item.key }}"
+        value: "{{ item.item.value }}"
+        state: present
+        reload: true
+      when: item.stdout | int < item.item.value | int
+      loop: "{{ sysctl_current.results | selectattr('stdout') }}"
+      loop_control:
+        label: "{{ item.item.key }}: {{ item.stdout }} -> {{ item.item.value }}"
+    # local ports are not assigned from the NodePort range (outgoing connections, services binding port 0)
+    - name: Reserve the NodePort range
+      ansible.posix.sysctl:
+        sysctl_file: /etc/sysctl.d/99-kubeha-sysctl.conf
+        name: net.ipv4.ip_local_reserved_ports
+        value: "{{ node_port_range }}"
+        state: present
+        reload: true
+    - name: Update system
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest
+    # the SELinux policies for keepalived and the k8s components below are kept, so that enforcing mode can be used as well
+    - name: Set SELinux mode to {{ selinux_state }}
+      ansible.posix.selinux:
+        policy: targeted
+        state: "{{ selinux_state }}"
+    - name: Check kernel args
+      ansible.builtin.command: grubby --info=0
+      register: grubby_entry0
+      changed_when: false
+    - name: Disable firewalld
+      ansible.builtin.systemd:
+        name: firewalld
+        state: stopped
+        enabled: false
+    - name: Disable systemd-resolved
+      ansible.builtin.systemd:
+        name: systemd-resolved
+        state: stopped
+        enabled: false
+    - name: Empty /etc/resolv.conf to reset systemd-resolved config
+      ansible.builtin.copy:
+        content: ""
+        dest: /etc/resolv.conf
+        mode: "0755"
+    - name: Set Default DNS backend to NetworkManager
+      ansible.builtin.lineinfile:
+        path: /etc/NetworkManager/NetworkManager.conf
+        regexp: "^dns="
+        insertafter: "^[main]"
+        line: "dns=default"
+    # NetworkManager must not manage the interfaces of the pod network (CNI): the cni0 bridge, the veth interfaces of the pods,
+    # flannel.1 (vxlan backend) and cilium_*/lxc* (Cilium). Interfaces that do not exist are ignored.
+    # https://networkmanager.dev/docs/api/latest/NetworkManager.conf.html
+    - name: Prevent NetworkManager from managing the pod network interfaces
+      ansible.builtin.copy:
+        dest: /etc/NetworkManager/conf.d/kubeha-unmanaged-devices.conf
+        mode: "0644"
+        content: |
+          [keyfile]
+          unmanaged-devices+=interface-name:cni0;interface-name:veth*;interface-name:flannel.1;interface-name:cilium_*;interface-name:lxc*
+    # resolver options (/etc/resolv.conf): the resolver tries the DNS servers in order and waits 5s for each by default,
+    # so a failed first DNS server would delay every lookup on the node by up to 5s (see scripts/tests/test-dns-failover.sh)
+    # - timeout:2: wait 2s for a DNS server before trying the next one
+    # - attempts:2: number of rounds over all DNS servers before giving up
+    # same as the Kubespray defaults (dns_timeout, dns_attempts)
+    # https://man7.org/linux/man-pages/man5/resolv.conf.5.html
+    - name: Add IPv4 DNS server addresses and ignore auto DNS addresses from dhcp
+      community.general.nmcli:
+        type: ethernet
+        conn_name: "{{ main_interface }}"
+        dns4: "{{ dns_ips }}"
+        dns4_options:
+          - timeout:2
+          - attempts:2
+        dns4_ignore_auto: true
+        dns6_ignore_auto: true
+        state: present
+    - name: Reboot to apply changes
+      ansible.builtin.reboot:
 # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/high-availability/
 # https://github.com/kubernetes/kubeadm/blob/main/docs/ha-considerations.md
 - name: Install load balancing and load balancer failover for High Availability
@@ -160,16 +166,16 @@
     vrrp_instance_password: "{{ lookup('password', 'auth/vrrp_password', length=8) }}"
   tasks:
     - name: Test DNS resolution
-      command: "nslookup {{ item }}.kubeha.knet"
+      ansible.builtin.command: "nslookup {{ item }}.kubeha.knet"
       register: testdnsresolution
-      changed_when: 'testdnsresolution.rc != 0'
-      loop: '{{ groups.api }}'
+      changed_when: "testdnsresolution.rc != 0"
+      loop: "{{ groups.api }}"
     - name: Install keepalived
-      dnf:
+      ansible.builtin.dnf:
         name: keepalived
         state: latest
     - name: Add user keepalived for running custom scripts by keepalived
-      user:
+      ansible.builtin.user:
         name: keepalived
     - name: Enable selinux for keepalived to connect to all TCP ports
       ansible.posix.seboolean:
@@ -177,7 +183,7 @@
         state: true
         persistent: true
     - name: SELinux policy for keepalive script
-      copy:
+      ansible.builtin.copy:
         dest: "/home/keepalived/keepalived-checkapiserver-script.te"
         mode: "0700"
         # https://github.com/SELinuxProject/selinux-notebook/blob/main/src/object_classes_permissions.md
@@ -205,19 +211,20 @@
           allow keepalived_t ifconfig_var_run_t:dir { search read open getattr };
       register: keepalived_selinux_policy
     - name: Get the installed SELinux modules
-      command: semodule -l
+      ansible.builtin.command: semodule -l
       register: selinux_modules
       changed_when: false
     # installed when the policy changed or the module is not loaded
     - name: Apply SELinux policy for keepalive script
-      shell: |
+      ansible.builtin.shell: |
         set -e
         checkmodule -m -M -o /home/keepalived/keepalived-checkapiserver-script.mod /home/keepalived/keepalived-checkapiserver-script.te
         semodule_package --outfile /home/keepalived/keepalived-checkapiserver-script.pp --module /home/keepalived/keepalived-checkapiserver-script.mod
         semodule -i /home/keepalived/keepalived-checkapiserver-script.pp
+      changed_when: true
       when: keepalived_selinux_policy.changed or 'keepalived-checkapiserver-script' not in selinux_modules.stdout_lines
     - name: Create check_apiserver script
-      copy:
+      ansible.builtin.copy:
         dest: "/etc/keepalived/check_apiserver.sh"
         mode: "0700"
         owner: keepalived
@@ -233,13 +240,18 @@
             exit 1
           }
 
-          curl --silent --max-time 2 --insecure https://localhost:${APISERVER_DEST_PORT}/ -o /dev/null || errorExit "Error GET https://localhost:${APISERVER_DEST_PORT}/"
+          LOCAL_URL="https://localhost:${APISERVER_DEST_PORT}/"
+          VIP_URL="https://${APISERVER_VIP}:${APISERVER_DEST_PORT}/"
+
+          curl --silent --max-time 2 --insecure "${LOCAL_URL}" -o /dev/null || errorExit "Error GET ${LOCAL_URL}"
           if ip addr | grep -Eq "inet\s+${APISERVER_VIP}"; then
-            curl --silent --max-time 2 --insecure https://${APISERVER_VIP}:${APISERVER_DEST_PORT}/ -o /dev/null || errorExit "Error GET https://${APISERVER_VIP}:${APISERVER_DEST_PORT}/"
+            curl --silent --max-time 2 --insecure "${VIP_URL}" -o /dev/null || errorExit "Error GET ${VIP_URL}"
           fi
     - name: Create keepalived configuration
-      copy:
+      ansible.builtin.copy:
         dest: "/etc/keepalived/keepalived.conf"
+        # contains the VRRP password
+        mode: "0600"
         # https://github.com/kubernetes/kubeadm/blob/main/docs/ha-considerations.md#keepalived-configuration
         # https://keepalived.readthedocs.io/en/latest/configuration_synopsis.html
         content: |
@@ -273,15 +285,16 @@
               check_apiserver
             }
           }
-    - name: Start/enable keepalived service to provide a virtual IP managed by a configurable health check to provide a failover for haproxy loadbalancer that will be running in each master node
-      systemd:
+    - name: Start/enable keepalived service to provide a virtual IP managed by a configurable health check to provide a failover for haproxy loadbalancer that
+        will be running in each master node
+      ansible.builtin.systemd:
         name: keepalived
         state: restarted
         enabled: true
       register: restartkeepalived
       changed_when: 'restartkeepalived.state | default("") != "started"'
     - name: Install haproxy
-      dnf:
+      ansible.builtin.dnf:
         name: haproxy
         state: latest
     - name: Enable selinux for haproxy to connect to all TCP ports
@@ -290,8 +303,9 @@
         state: true
         persistent: true
     - name: Create haproxy configuration
-      copy:
+      ansible.builtin.copy:
         dest: "/etc/haproxy/haproxy.cfg"
+        mode: "0644"
         # https://github.com/kubernetes/kubeadm/blob/main/docs/ha-considerations.md#haproxy-configuration
         # https://www.haproxy.com/documentation/hapee/latest/configuration/config-sections/backend/
         # https://www.haproxy.com/blog/how-to-enable-health-checks-in-haproxy/
@@ -346,10 +360,10 @@
           option ssl-hello-chk
           balance     roundrobin
           {% for host in groups['masters'] %}
-          server {{ host }} {{hostvars[host]['ansible_host']}}:{{ apiserver_port_backend }} check
+          server {{ host }} {{ hostvars[host]['ansible_host'] }}:{{ apiserver_port_backend }} check
           {% endfor %}
     - name: Start/enable haproxy service to provide roundrobin loadbalancing between apiservers
-      systemd:
+      ansible.builtin.systemd:
         name: haproxy
         state: restarted
         enabled: true
@@ -364,65 +378,67 @@
   # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
   # https://kubernetes.io/docs/concepts/cluster-administration/networking/
   # https://packages.fedoraproject.org/search?query=kubernetes1
-  - name: Install iproute-tc, container-selinux, conntrack-tools, crun, cri-o, kubernetes, CNI plugins ({{ k8s_install_minor_version }})
-    dnf:
-      name:
-        - iproute-tc
-        - container-selinux
-        - conntrack-tools
-        - crun
-        - cri-o{{ k8s_install_minor_version }}
-        - cri-tools{{ k8s_install_minor_version }}
-        - kubernetes{{ k8s_install_minor_version }}
-        - kubernetes{{ k8s_install_minor_version }}-kubeadm
-        - kubernetes{{ k8s_install_minor_version }}-client
-        - containernetworking-plugins
-      state: latest
-  # configure before starting cri-o, so it starts with the final CNI configuration
-  - name: Configure CRI-O CNI
-    include_tasks: cluster/network/configure-crio-cni.yml
-  # https://kubernetes.io/docs/setup/production-environment/container-runtimes/#cri-o
-  - name: Start/enable cri-o
-    systemd:
-      name: crio
-      state: started
-      enabled: true
-  # kubelet is configured by kubeadm (/var/lib/kubelet/config.yaml, /var/lib/kubelet/kubeadm-flags.env)
-  # via the /usr/lib/systemd/system/kubelet.service.d/10-kubeadm.conf drop-in; extra arguments can be set in /etc/sysconfig/kubelet
-  # (/etc/kubernetes/kubelet is not used). The node name is set by kubeadm --node-name.
-  - name: Enable kubelet
-    systemd:
-      name: kubelet
-      enabled: true
-      daemon_reload: true
-  - name: Create SELinux policy
-    copy:
-      dest: "/root/k8s.te"
-      content: |
-        module k8s 1.0;
+    - name: Install iproute-tc, container-selinux, conntrack-tools, crun, cri-o, kubernetes, CNI plugins ({{ k8s_install_minor_version }})
+      ansible.builtin.dnf:
+        name:
+          - iproute-tc
+          - container-selinux
+          - conntrack-tools
+          - crun
+          - cri-o{{ k8s_install_minor_version }}
+          - cri-tools{{ k8s_install_minor_version }}
+          - kubernetes{{ k8s_install_minor_version }}
+          - kubernetes{{ k8s_install_minor_version }}-kubeadm
+          - kubernetes{{ k8s_install_minor_version }}-client
+          - containernetworking-plugins
+        state: latest
+    # configure before starting cri-o, so it starts with the final CNI configuration
+    - name: Configure CRI-O CNI
+      ansible.builtin.include_tasks: cluster/network/configure-crio-cni.yml
+    # https://kubernetes.io/docs/setup/production-environment/container-runtimes/#cri-o
+    - name: Start/enable cri-o
+      ansible.builtin.systemd:
+        name: crio
+        state: started
+        enabled: true
+    # kubelet is configured by kubeadm (/var/lib/kubelet/config.yaml, /var/lib/kubelet/kubeadm-flags.env)
+    # via the /usr/lib/systemd/system/kubelet.service.d/10-kubeadm.conf drop-in; extra arguments can be set in /etc/sysconfig/kubelet
+    # (/etc/kubernetes/kubelet is not used). The node name is set by kubeadm --node-name.
+    - name: Enable kubelet
+      ansible.builtin.systemd:
+        name: kubelet
+        enabled: true
+        daemon_reload: true
+    - name: Create SELinux policy
+      ansible.builtin.copy:
+        dest: "/root/k8s.te"
+        mode: "0644"
+        content: |
+          module k8s 1.0;
 
-        require {
-        type cgroup_t;
-        type iptables_t;
-        class dir ioctl;
-        }
+          require {
+          type cgroup_t;
+          type iptables_t;
+          class dir ioctl;
+          }
 
-        #============= iptables_t ==============
-        allow iptables_t cgroup_t:dir ioctl;
-  - name: Apply SELinux policy for k8s
-    shell: |
-      set -e
-      checkmodule -m -M -o k8s.mod k8s.te
-      semodule_package --outfile k8s.pp --module k8s.mod
-      semodule -i k8s.pp
-      echo > /root/k8s.installed_flag
-    args:
-      creates: /root/k8s.installed_flag
-  - name: Set KUBECONFIG into masters bashrc
-    lineinfile:
-      path: /root/.bashrc
-      regexp: '^export KUBECONFIG='
-      line: 'export KUBECONFIG=/etc/kubernetes/admin.conf'
-    when: ansible_facts['hostname'] in groups.masters
+          #============= iptables_t ==============
+          allow iptables_t cgroup_t:dir ioctl;
+    - name: Apply SELinux policy for k8s
+      ansible.builtin.shell: |
+        set -e
+        checkmodule -m -M -o k8s.mod k8s.te
+        semodule_package --outfile k8s.pp --module k8s.mod
+        semodule -i k8s.pp
+        echo > /root/k8s.installed_flag
+      args:
+        creates: /root/k8s.installed_flag
+    - name: Set KUBECONFIG into masters bashrc
+      ansible.builtin.lineinfile:
+        path: /root/.bashrc
+        regexp: "^export KUBECONFIG="
+        line: "export KUBECONFIG=/etc/kubernetes/admin.conf"
+      when: ansible_facts['hostname'] in groups.masters
 # install kubernetes with kubeadm
-- import_playbook: cluster/install.yml
+- name: Install Kubernetes
+  import_playbook: cluster/install.yml

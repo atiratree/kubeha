@@ -1,3 +1,4 @@
+---
 # Kubernetes minor version used when installing the cluster.
 # Available versions can be listed with: dnf repoquery 'kubernetes1.*-kubeadm'
 # https://packages.fedoraproject.org/search?query=kubernetes1
@@ -13,7 +14,6 @@ force_upgrade_downgrade: false
 # https://github.com/kubernetes/kubeadm/issues/2271
 kcm_scheduler_with_ha_apiserver_connection: false
 
-
 # SELinux mode of the master and worker nodes: enforcing or permissive
 # the SELinux policies needed for enforcing mode are installed in both cases
 selinux_state: enforcing
@@ -24,21 +24,21 @@ apiserver_port_backend: "6443"
 # kernel parameter minimums of the master and worker nodes: only raised when the current value is lower
 # (same values as Kubespray, aligned with the OpenShift Node Tuning Operator and kops)
 sysctl_minimum_values:
-  fs.inotify.max_user_instances: 8192  # inotify instances per user (file watchers of the kubelet, CRI-O and pods)
-  fs.inotify.max_user_watches: 65536  # watched files per user
-  kernel.pid_max: 4194304  # maximum process ID (number of processes and threads)
-  fs.aio-max-nr: 1048576  # concurrent asynchronous I/O requests (e.g. databases)
-  vm.max_map_count: 262144  # memory map areas per process (e.g. Elasticsearch)
-  net.netfilter.nf_conntrack_max: 1048576  # connection tracking table size (service traffic and NAT), packets are dropped when full
-  net.core.somaxconn: 32768  # queue of pending incoming connections per socket
-  net.core.netdev_max_backlog: 16384  # received packets queued per CPU before processing
-  fs.file-max: 2097152  # open files of the whole system
-  net.ipv4.neigh.default.gc_thresh1: 8192  # IPv4 neighbour (ARP) entries kept without cleanup
-  net.ipv4.neigh.default.gc_thresh2: 32768  # IPv4 neighbour entries above which the cleanup gets aggressive
-  net.ipv4.neigh.default.gc_thresh3: 65536  # IPv4 neighbour entries hard limit ("neighbour table overflow")
-  net.ipv6.neigh.default.gc_thresh1: 8192  # IPv6 neighbour (NDP) entries kept without cleanup
-  net.ipv6.neigh.default.gc_thresh2: 32768  # IPv6 neighbour entries above which the cleanup gets aggressive
-  net.ipv6.neigh.default.gc_thresh3: 65536  # IPv6 neighbour entries hard limit
+  fs.inotify.max_user_instances: 8192 # inotify instances per user (file watchers of the kubelet, CRI-O and pods)
+  fs.inotify.max_user_watches: 65536 # watched files per user
+  kernel.pid_max: 4194304 # maximum process ID (number of processes and threads)
+  fs.aio-max-nr: 1048576 # concurrent asynchronous I/O requests (e.g. databases)
+  vm.max_map_count: 262144 # memory map areas per process (e.g. Elasticsearch)
+  net.netfilter.nf_conntrack_max: 1048576 # connection tracking table size (service traffic and NAT), packets are dropped when full
+  net.core.somaxconn: 32768 # queue of pending incoming connections per socket
+  net.core.netdev_max_backlog: 16384 # received packets queued per CPU before processing
+  fs.file-max: 2097152 # open files of the whole system
+  net.ipv4.neigh.default.gc_thresh1: 8192 # IPv4 neighbour (ARP) entries kept without cleanup
+  net.ipv4.neigh.default.gc_thresh2: 32768 # IPv4 neighbour entries above which the cleanup gets aggressive
+  net.ipv4.neigh.default.gc_thresh3: 65536 # IPv4 neighbour entries hard limit ("neighbour table overflow")
+  net.ipv6.neigh.default.gc_thresh1: 8192 # IPv6 neighbour (NDP) entries kept without cleanup
+  net.ipv6.neigh.default.gc_thresh2: 32768 # IPv6 neighbour entries above which the cleanup gets aggressive
+  net.ipv6.neigh.default.gc_thresh3: 65536 # IPv6 neighbour entries hard limit
 
 # NodePort range of the API server (kube-apiserver default), reserved on the nodes so that it is not used for local ports
 node_port_range: "30000-32767"
@@ -55,7 +55,6 @@ flannel_version: "latest"
 # host-gw: routes pod traffic directly between nodes, faster, requires all nodes in the same L2 network (true for the kubeha network)
 # vxlan: overlay network, works on any network (e.g. when nodes are in different L2 networks)
 flannel_backend: host-gw
-
 
 # lifecycle/renew-certificates.yml
 # recreate kubelet client certificates even when they are not expired

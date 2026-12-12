@@ -9,7 +9,7 @@
 # https://github.com/cri-o/cri-o/blob/main/docs/crio.conf.5.md#crionetwork-table
 # https://github.com/cri-o/cri-o/blob/main/docs/crio.conf.d.5.md
 - name: Create CRI-O drop-in config directory
-  file:
+  ansible.builtin.file:
     path: /etc/crio/crio.conf.d
     state: directory
     mode: "0755"
@@ -18,7 +18,7 @@
   vars:
     cni_network_names:
       flannel: cbr0
-  copy:
+  ansible.builtin.copy:
     dest: /etc/crio/crio.conf.d/99-kubeha-cni.conf
     mode: "0644"
     content: |
@@ -28,26 +28,26 @@
   register: crio_cni_config
 # the loopback interface of the pods is set up by CRI-O itself with the loopback plugin binary
 - name: Find CNI configs shipped by cri-o
-  find:
+  ansible.builtin.find:
     paths: /etc/cni/net.d
     patterns:
       - "*crio*"
       - "*loopback*"
   register: crio_cni_files
 - name: Remove CNI configs shipped by cri-o
-  file:
+  ansible.builtin.file:
     path: "{{ item.path }}"
     state: absent
   loop: "{{ crio_cni_files.files }}"
   loop_control:
     label: "{{ item.path }}"
 - name: Get cri-o service state
-  systemd:
+  ansible.builtin.systemd:
     name: crio
   register: crio_service
 # restart only when already running (e.g. reruns, upgrades), otherwise cri-o starts later with the new configuration
 - name: Restart cri-o to apply the CNI configuration
-  systemd:
+  ansible.builtin.systemd:
     name: crio
     state: restarted
   when:

@@ -2,8 +2,8 @@
 - name: Start Kubernetes
   hosts: workers:masters
   tasks:
-  - name: Start kubelet service
-    systemd:
-      name: kubelet
-      state: started
-      enabled: true
+    - name: Start kubelet service
+      ansible.builtin.systemd:
+        name: kubelet
+        state: started
+        enabled: true
