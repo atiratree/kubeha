@@ -1,4 +1,6 @@
 ---
+# check the inventory and vars.yaml before changing anything
+- import_playbook: cluster/validate.yml
 - name: Start DNS servers
   hosts: localhost
   gather_facts: no

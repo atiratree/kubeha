@@ -42,6 +42,10 @@ update-hosts: ## Start the VMs and fill their IP addresses into the hosts file (
 regenerate-host-keys: ## Regenerate ssh host keys in the dns, master and worker VMs
 	ansible dns:masters:workers -m shell -a 'rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart sshd' $(ANSIBLE_ARGS)
 
+.PHONY: validate
+validate: ## Check the hosts file and vars.yaml (also done at the start of the install and upgrade playbooks)
+	$(ANSIBLE_PLAYBOOK) cluster/validate.yml $(ANSIBLE_ARGS)
+
 ##@ Installation
 
 .PHONY: install-dns

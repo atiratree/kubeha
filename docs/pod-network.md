@@ -4,7 +4,7 @@ Pods get their IP addresses and cross-node connectivity from a CNI plugin select
 The cluster uses [Flannel](https://github.com/flannel-io/flannel) ([cluster/network/install-flannel.yml](../cluster/network/install-flannel.yml)), installed at the end of [cluster/install.yml](../cluster/install.yml):
 
 - `pod_network_cidr` (default `10.244.0.0/16`) is passed to `kubeadm init --pod-network-cidr` and to the Flannel config. Each node gets its own `/24` from this range.
-  It must not overlap with the service range (kubeadm default `10.96.0.0/12`) or the node network (`192.168.150.0/24`).
+  It must not overlap with the service range (`service_cidr`, default `10.96.0.0/12`) or the libvirt network of the nodes (`192.168.150.0/24`, [base/kubeha-network.xml](../base/kubeha-network.xml)). `make validate` checks it.
 - `flannel_version`: `latest` (default) installs the newest [Flannel release](https://github.com/flannel-io/flannel/releases) at install time, a specific release (e.g. `v0.28.11`) can be set to pin it.
 - Flannel uses the node IP (`status.hostIP`, set as `FLANNELD_IFACE`) for the traffic between the nodes.
   Otherwise, it can pick the keepalived VIP on a master node and the other nodes would route the pod CIDR of that node via the VIP, which breaks when the VIP moves to another master node.

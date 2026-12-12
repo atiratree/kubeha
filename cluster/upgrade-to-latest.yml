@@ -1,4 +1,6 @@
 ---
+# check the inventory and vars.yaml before changing anything
+- import_playbook: validate.yml
 - name: Upgrade to latest Kubernetes
   hosts: masters:workers
   serial: 1

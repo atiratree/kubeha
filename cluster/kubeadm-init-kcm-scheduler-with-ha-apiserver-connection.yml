@@ -38,7 +38,7 @@
         - /etc/kubernetes/scheduler.conf
     - name: Initialize first master control-plane node
       command:
-        cmd: "kubeadm init {{ kubeadm_init_arguments_part_one }} {{ kubeadm_init_arguments_part_two }} --pod-network-cidr={{ pod_network_cidr }} --node-name={{ inventory_hostname }}.kubeha.knet --cri-socket=unix:///var/run/crio/crio.sock --upload-certs"
+        cmd: "kubeadm init {{ kubeadm_init_arguments_part_one }} {{ kubeadm_init_arguments_part_two }} --pod-network-cidr={{ pod_network_cidr }} --service-cidr={{ service_cidr }} --node-name={{ inventory_hostname }}.kubeha.knet --cri-socket=unix:///var/run/crio/crio.sock --upload-certs"
         creates: /etc/kubernetes/admin.conf
       register: kubeadmjoincommands_result
     - name: Store join commands

@@ -1,0 +1,115 @@
+---
+# Checks the inventory (hosts) and the variables (vars.yaml) before a playbook changes anything,
+# so that mistakes fail early with a clear message. Same idea as the Kubespray validate_inventory role.
+# The network checks use the Python standard library (files/check-networks.py), no netaddr is needed.
+- name: Validate the inventory and the variables
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../vars.yaml
+  vars:
+    # kube-controller-manager default (--node-cidr-mask-size): every node gets a /24 of the pod network
+    node_cidr_mask_size: 24
+    cluster_hosts: "{{ groups['dns'] | default([]) + groups['api'] | default([]) + groups['masters'] | default([]) + groups['workers'] | default([]) }}"
+  tasks:
+  # inventory
+  - name: Check that there are masters
+    assert:
+      that: groups['masters'] | default([]) | length > 0
+      fail_msg: "the [masters] group in the hosts file is empty"
+      quiet: true
+  # etcd runs on every master, a majority of the members must be up: 3 masters tolerate 1 failure, 4 masters still only 1
+  - name: Check that the number of masters is odd
+    assert:
+      that: groups['masters'] | length is odd
+      fail_msg: "use an odd number of masters (etcd quorum), not {{ groups['masters'] | length }}"
+      quiet: true
+  - name: Check that there are DNS servers
+    assert:
+      that: groups['dns'] | default([]) | length > 0
+      fail_msg: "the [dns] group in the hosts file is empty"
+      quiet: true
+  - name: Check that there is exactly one API server VIP
+    assert:
+      that: groups['api'] | default([]) | length == 1
+      fail_msg: "the [api] group in the hosts file must contain exactly one host (the API server VIP)"
+      quiet: true
+  - name: Check that every host has an address
+    assert:
+      that: hostvars[item]['ansible_host'] is defined
+      fail_msg: "{{ item }} has no ansible_host in the hosts file"
+      quiet: true
+    loop: "{{ cluster_hosts }}"
+  # variables
+  - name: Check the allowed values
+    assert:
+      that: lookup('vars', item.key) in item.value
+      fail_msg: "{{ item.key }} must be one of {{ item.value }}, not {{ lookup('vars', item.key) }}"
+      quiet: true
+    loop: "{{ allowed_values | dict2items }}"
+    loop_control:
+      label: "{{ item.key }}"
+    vars:
+      allowed_values:
+        selinux_state: [enforcing, permissive]
+        cni_plugin: [flannel]
+        flannel_backend: [host-gw, vxlan, wireguard]
+  - name: Check the boolean variables
+    assert:
+      that: lookup('vars', item) is boolean
+      fail_msg: "{{ item }} must be true or false (not quoted), not {{ lookup('vars', item) }}"
+      quiet: true
+    loop: [force_upgrade_downgrade, kcm_scheduler_with_ha_apiserver_connection, force_kubelet_client_cert_recreation]
+  - name: Check the version formats
+    assert:
+      that:
+        - k8s_install_minor_version is match('^1\.[0-9]+$')
+        - k8s_upgrade_version is match('^1\.[0-9]+\.[0-9]+$')
+        - flannel_version == 'latest' or flannel_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+      fail_msg: "k8s_install_minor_version must look like 1.37, k8s_upgrade_version like 1.37.3, flannel_version 'latest' or like v0.28.11"
+      quiet: true
+  - name: Check the ports
+    assert:
+      that:
+        - apiserver_port_frontend | string is match('^[0-9]+$') and apiserver_port_frontend | int <= 65535
+        - apiserver_port_backend | string is match('^[0-9]+$') and apiserver_port_backend | int <= 65535
+        - apiserver_port_frontend | int != apiserver_port_backend | int
+        - node_port_range is match('^[0-9]+-[0-9]+$')
+        - node_port_range.split('-')[0] | int < node_port_range.split('-')[1] | int <= 65535
+      fail_msg: "the API server ports must be different numbers up to 65535 and node_port_range must look like 30000-32767"
+      quiet: true
+  - name: Check the kernel parameter minimums
+    assert:
+      that:
+        - sysctl_minimum_values is mapping
+        - sysctl_minimum_values.values() | map('type_debug') | unique == ['int']
+      fail_msg: "sysctl_minimum_values must map kernel parameters to numbers"
+      quiet: true
+  - name: Check the kubelet client certificate validity period
+    assert:
+      that: kubelet_client_cert_validity_period == '' or kubelet_client_cert_validity_period is match('^([0-9]+[hms])+$')
+      fail_msg: "kubelet_client_cert_validity_period must be empty or a duration like 20m or 8760h"
+      quiet: true
+  # networks, the libvirt network of the nodes is read from base/kubeha-network.xml
+  - name: Check the networks (libvirt network, addresses, pod and service networks)
+    script: check-networks.py
+    args:
+      executable: python3
+    environment:
+      KUBEHA_NETWORKS: "{{ networks | to_json }}"
+    vars:
+      networks:
+        hosts: "{{ dict(cluster_hosts | zip(cluster_hosts | map('extract', hostvars, 'ansible_host'))) }}"
+        vip_hosts: "{{ groups['api'] | default([]) }}"
+        libvirt_network_xml: "{{ lookup('file', '../base/kubeha-network.xml') }}"
+        pod_network_cidr: "{{ pod_network_cidr }}"
+        service_cidr: "{{ service_cidr }}"
+        node_cidr_mask_size: "{{ node_cidr_mask_size | int }}"
+        k8s_nodes: "{{ (groups['masters'] | default([]) + groups['workers'] | default([])) | length }}"
+    register: network_check
+    changed_when: false
+    failed_when: false
+  - name: Report network problems
+    fail:
+      msg: "{{ network_check.stdout_lines | default([network_check.msg | default('check-networks.py failed')]) }}"
+    when: network_check.rc | default(1) != 0

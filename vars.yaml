@@ -44,8 +44,10 @@ sysctl_minimum_values:
 node_port_range: "30000-32767"
 
 # pod network (CNI plugin)
-# pod IP range, must not overlap with the service range (kubeadm default 10.96.0.0/12) or the node network (192.168.150.0/24)
+# pod IP range, must not overlap with the service range (service_cidr) or the libvirt network of the nodes (base/kubeha-network.xml)
 pod_network_cidr: "10.244.0.0/16"
+# service IP range (kubeadm default), at most a /12, must not overlap with the pod network or the libvirt network of the nodes
+service_cidr: "10.96.0.0/12"
 # CNI plugin installed by cluster/install.yml: flannel
 cni_plugin: flannel
 # "latest" or a specific release, e.g. "v0.28.11" (https://github.com/flannel-io/flannel/releases)

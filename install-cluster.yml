@@ -1,4 +1,6 @@
 ---
+# check the inventory and vars.yaml before changing anything
+- import_playbook: cluster/validate.yml
 - import_playbook: lifecycle/start.yml
 - name: Pre-flight checks
   hosts: dns:masters:workers
