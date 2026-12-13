@@ -93,6 +93,8 @@
       ansible.builtin.dnf:
         name: "*"
         state: latest
+    - name: Configure the kernel
+      ansible.builtin.include_tasks: cluster/configure-kernel.yml
     # the SELinux policies for keepalived and the k8s components below are kept, so that enforcing mode can be used as well
     - name: Set SELinux mode to {{ selinux_state }}
       ansible.posix.selinux:

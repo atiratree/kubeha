@@ -31,6 +31,11 @@ cluster_name: on-prem-a
 topology_region: on-prem
 topology_zone: "{{ cluster_name }}"
 
+# kernel of the master and worker nodes (cluster/configure-kernel.yml): empty for the latest kernel of the system,
+# or a Fedora kernel version (version-release.fcNN, e.g. 7.3.8-300.fc45) from the fedora/updates repositories of that release
+# Available versions: dnf --releasever=45 --repo=fedora --repo=updates list --showduplicates kernel-core
+node_kernel_version: ""
+
 # kernel parameter minimums of the master and worker nodes: only raised when the current value is lower
 # (same values as Kubespray, aligned with the OpenShift Node Tuning Operator and kops)
 sysctl_minimum_values:

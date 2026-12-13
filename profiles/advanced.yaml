@@ -4,5 +4,9 @@
 
 # Cilium with kube-proxy replacement instead of Flannel and kube-proxy
 cni_plugin: cilium
+# Cilium (up to at least 1.20.5) cannot load its eBPF programs on kernels built with CONFIG_DEBUG_INFO_BTF_INLINE
+# (Linux 7.4, Fedora rawhide): "load BTF for kmod vmlinux.inline: invalid module name". Pinned to a Fedora 45 kernel
+# until a Cilium release contains the fix. https://github.com/cilium/ebpf/issues/2152
+node_kernel_version: "7.3.8-300.fc45"
 # a /16 is enough for the services of the cluster and leaves room in the address plan for more clusters
 service_cidr: "10.96.0.0/16"

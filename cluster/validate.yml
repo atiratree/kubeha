@@ -95,6 +95,11 @@
           - sysctl_minimum_values.values() | map('type_debug') | unique == ['int']
         fail_msg: "sysctl_minimum_values must map kernel parameters to numbers"
         quiet: true
+    - name: Check the pinned kernel version
+      ansible.builtin.assert:
+        that: node_kernel_version is string and node_kernel_version is match('^([^-\s]+-[^-\s]+\.fc[0-9]+)?$')
+        fail_msg: "node_kernel_version must be empty or a Fedora kernel version like 7.3.8-300.fc45, not {{ node_kernel_version }}"
+        quiet: true
     - name: Check the API server shutdown delay
       ansible.builtin.assert:
         that: apiserver_shutdown_delay_duration is match('^[0-9]+s$') and apiserver_shutdown_delay_duration[:-1] | int < 30
