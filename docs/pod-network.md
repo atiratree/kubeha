@@ -1,7 +1,13 @@
 # Pod Network
 
-Pods get their IP addresses and cross-node connectivity from a CNI plugin selected by `cni_plugin` in [vars.yaml](../vars.yaml).
-The cluster uses [Flannel](https://github.com/flannel-io/flannel) ([cluster/network/install-flannel.yml](../cluster/network/install-flannel.yml)), installed at the end of [cluster/install.yml](../cluster/install.yml):
+Pods get their IP addresses and cross-node connectivity from a CNI plugin selected by `cni_plugin` in [vars.yaml](../vars.yaml), installed at the end of [cluster/install.yml](../cluster/install.yml):
+
+- `flannel` (default): [Flannel](https://github.com/flannel-io/flannel) with kube-proxy, see below.
+- `cilium`: [Cilium](https://cilium.io) with the kube-proxy replacement, see [Cilium](#cilium). `profiles/advanced.yaml` selects it (`make <target> PROFILE=advanced`).
+
+The plugin cannot be changed in a running cluster, the install playbooks stop when the cluster runs the other plugin. To change it, reinstall the cluster.
+
+The Flannel installation ([cluster/network/install-flannel.yml](../cluster/network/install-flannel.yml)):
 
 - `pod_network_cidr` (default `10.244.0.0/16`) is passed to `kubeadm init --pod-network-cidr` and to the Flannel config. Each node gets its own `/24` from this range.
   It must not overlap with the service range (`service_cidr`, default `10.96.0.0/12`) or the libvirt network of the nodes (`192.168.150.0/24`, [base/kubeha-network.xml](../base/kubeha-network.xml)). `make validate` checks it.
@@ -13,7 +19,7 @@ The cluster uses [Flannel](https://github.com/flannel-io/flannel) ([cluster/netw
 CRI-O uses the first CNI config found in `/etc/cni/net.d` by default. The cri-o package ships a bridge config (`100-crio-bridge.conflist`) that gives every node the same pod IP range (`10.85.0.0/16`) without routes between the nodes, and a loopback config.
 Therefore, [cluster/network/configure-crio-cni.yml](../cluster/network/configure-crio-cni.yml):
 
-- sets `cni_default_network` to the network of the CNI plugin (Flannel: `cbr0`) in `/etc/crio/crio.conf.d/99-kubeha-cni.conf`.
+- sets `cni_default_network` to the network of the CNI plugin (Flannel: `cbr0`, Cilium: `cilium`) in `/etc/crio/crio.conf.d/99-kubeha-cni.conf`.
   CRI-O then ignores other configs and the nodes stay `NotReady` until the CNI plugin writes its config.
   Drop-ins are applied in lexical order and later files override earlier ones, so the file name sorts last. It is kept on cri-o package updates.
 - removes the CNI configs shipped by cri-o (`*crio*`, `*loopback*`) from `/etc/cni/net.d`, so only the config of the CNI plugin is left.
@@ -21,6 +27,24 @@ Therefore, [cluster/network/configure-crio-cni.yml](../cluster/network/configure
 
 The pod network range cannot be changed in an existing cluster. To change it, reinstall the cluster:
 `make reinstall-cluster`
+
+## Cilium
+
+[cluster/network/install-cilium.yml](../cluster/network/install-cilium.yml) installs Cilium with Helm (chart `oci://quay.io/cilium/charts/cilium`, the Fedora `helm` package on the first master)
+with the values of [cluster/network/templates/cilium-values.yaml.j2](../cluster/network/templates/cilium-values.yaml.j2):
+
+- **kube-proxy replacement**: Cilium handles services, NodePorts, externalIPs and hostPorts with eBPF. kubeadm does not install kube-proxy (`proxy.disabled` in the kubeadm configuration, also kept by `kubeadm upgrade`).
+  The agents connect to the API server through the keepalived VIP and the haproxy port, because without kube-proxy they cannot use the service address of the API server.
+- **Pod network**: VXLAN between the nodes (`routingMode: tunnel`), the pod CIDR of a node comes from kube-controller-manager (`ipam.mode: kubernetes`), like with Flannel. The MTU is detected (1450 in the pods).
+- **Istio**: `socketLB.hostNamespaceOnly` and `cni.exclusive: false` are the settings the Cilium and Istio documentation give for Istio with the kube-proxy replacement. eBPF masquerading stays off (not supported by Istio ambient).
+- **Hubble**: relay and UI are installed, e.g. `kubectl -n kube-system port-forward service/hubble-ui 12000:80`.
+- **Cluster name and ID** (`cluster_name`, `cilium_cluster_id`): only used by Cluster Mesh, but set now, because changing them on a running cluster is disruptive.
+- `cilium_version` is pinned (`1.20.5`), because Cilium is the dataplane of the whole cluster and its minor versions come with [upgrade notes](https://docs.cilium.io/en/stable/operations/upgrade/). `latest` installs the newest release, the playbook resolves it and installs that version.
+- After the first installation CRI-O is restarted on every node, as the [Cilium documentation](https://docs.cilium.io/en/stable/network/kubernetes/configuration/#crio) asks for.
+- The [Cilium CLI](https://github.com/cilium/cilium-cli) (`cilium_cli_version`, checksum verified) is installed on the first master for `cilium status` and `cilium connectivity test`. It does not install or upgrade Cilium, the Helm release is managed by the playbook.
+
+`make install-cilium` installs or upgrades Cilium (and `make upgrade-cluster` after the nodes), `make verify-cilium` runs `cilium connectivity test` (several minutes, its namespaces are deleted afterwards).
+`cluster/uninstall.yml` removes the files Cilium leaves on the nodes and reboots the nodes that ran Cilium, which clears its eBPF programs, interfaces and iptables chains.
 
 ## Cluster DNS
 
@@ -30,6 +54,8 @@ until the pods are evicted (5 minutes after the node becomes `NotReady` by defau
 Therefore, [cluster/network/spread-coredns.yml](../cluster/network/spread-coredns.yml) restarts CoreDNS after the pod network is installed when its replicas share a node, which spreads them over the Ready nodes.
 
 ## Upgrades
+
+Cilium supports a range of Kubernetes versions per release, see the [Kubernetes compatibility](https://docs.cilium.io/en/stable/network/kubernetes/compatibility/) before upgrading Kubernetes or Cilium.
 
 Flannel is not tied to Kubernetes releases. It only uses stable Kubernetes APIs (nodes, config maps, daemon sets, RBAC) and supports Kubernetes v1.17+.
 
@@ -44,14 +70,15 @@ Flannel is not tied to Kubernetes releases. It only uses stable Kubernetes APIs 
 Run `make verify-pod-network` to verify the pod network with [scripts/verify-pod-network.sh](../scripts/verify-pod-network.sh).
 It uses `kubectl` with the cluster from the environment, see steps 12 and 13 of the [Readme](../Readme.md#creating-the-cluster) for the `KUBECONFIG` setup.
 
-The script creates a test pod on every Ready node (control-plane nodes included, nodes that are not Ready are reported as failures) in a randomly named namespace (`kubeha-pod-network-test-*`) and checks that:
+The plugin is detected from its DaemonSet. The script creates a test pod on every Ready node (control-plane nodes included, nodes that are not Ready are reported as failures) in a randomly named namespace (`kubeha-pod-network-test-*`) and checks that:
 
 1. every pod IP is from the pod CIDR of its node and the pod IPs are unique,
 2. the CNI configuration on every node, inspected by a privileged host network pod that runs the node tools (similar to `kubectl debug node/...`):
    - `/etc/cni/net.d` contains only the configs of the pod network plugin (no cri-o default configs),
    - CRI-O selects the CNI network (`cni_default_network`),
-   - there is a route to the pod CIDR of every other node and its gateway is the IP of that node (with `host-gw`: `10.244.X.0/24 via <node IP>`, not the keepalived VIP),
-   - the `cni0` bridge has the gateway address of the node pod CIDR (e.g. `10.244.1.1/24`). It is created with the first pod on a node, so this is checked after the test pods are running,
+   - there is a route to the pod CIDR of every other node. Flannel: its gateway is the IP of that node (with `host-gw`: `10.244.X.0/24 via <node IP>`, not the keepalived VIP). Cilium: through `cilium_host`,
+   - Flannel: the `cni0` bridge has the gateway address of the node pod CIDR (e.g. `10.244.1.1/24`). It is created with the first pod on a node, so this is checked after the test pods are running,
+   - Cilium: `cilium_vxlan` exists, `cilium_host` has an address of the node pod CIDR, the agent of the node reports the kube-proxy replacement as active, there are no kube-proxy rules on the node and no kube-proxy DaemonSet,
 3. every pod can reach every other pod (pod-to-pod across nodes),
 4. every pod can resolve the cluster DNS (`kubernetes.default`),
 5. every pod can reach the test pods through a ClusterIP service by its DNS name,

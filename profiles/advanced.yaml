@@ -2,5 +2,7 @@
 # Overrides of vars.yaml for the advanced cluster (docs/scaleup-multicluster), used with make <target> PROFILE=advanced
 # or ansible-playbook -e @profiles/advanced.yaml. Extra variables take precedence over vars.yaml.
 
+# Cilium with kube-proxy replacement instead of Flannel and kube-proxy
+cni_plugin: cilium
 # a /16 is enough for the services of the cluster and leaves room in the address plan for more clusters
 service_cidr: "10.96.0.0/16"

@@ -36,3 +36,31 @@
       ansible.builtin.file:
         path: /run/flannel
         state: absent
+    # Cilium leaves files and kernel state on the node: the files are removed, the kernel state (eBPF programs on the
+    # network interfaces, pinned eBPF maps, cilium_* and lxc* interfaces, iptables chains, the cgroup2 mount below
+    # /run/cilium) is cleared by a reboot. Cilium's own cleanup (cilium-dbg post-uninstall-cleanup) is only in its image.
+    # https://github.com/cilium/cilium/blob/main/cilium-dbg/cmd/post_uninstall_cleanup.go
+    - name: Find Cilium on the node
+      ansible.builtin.stat:
+        path: /sys/class/net/cilium_host
+      register: cilium_host_interface
+    - name: Find the Cilium CNI config
+      ansible.builtin.find:
+        paths: /etc/cni/net.d
+        patterns: "*cilium*"
+      register: cilium_cni_files
+    - name: Remove the Cilium CNI config, CNI plugin, sysctl overrides and state
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ cilium_cni_files.files | map(attribute='path') | list + cilium_files }}"
+      vars:
+        cilium_files:
+          - /opt/cni/bin/cilium-cni
+          # written by the sysctlfix init container (rp_filter off for the Cilium interfaces)
+          - /etc/sysctl.d/99-zzz-override_cilium.conf
+          - /var/lib/cilium
+    - name: Reboot to clear the kernel state of Cilium
+      ansible.builtin.reboot:
+        msg: "kubeha: clearing the kernel state of Cilium after the uninstallation"
+      when: cilium_host_interface.stat.exists

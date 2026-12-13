@@ -52,7 +52,7 @@
       vars:
         allowed_values:
           selinux_state: [enforcing, permissive]
-          cni_plugin: [flannel]
+          cni_plugin: [flannel, cilium]
           flannel_backend: [host-gw, vxlan, wireguard]
     - name: Check the boolean variables
       ansible.builtin.assert:
@@ -66,7 +66,16 @@
           - k8s_install_minor_version is match('^1\.[0-9]+$')
           - k8s_upgrade_version is match('^1\.[0-9]+\.[0-9]+$')
           - flannel_version == 'latest' or flannel_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
-        fail_msg: "k8s_install_minor_version must look like 1.37, k8s_upgrade_version like 1.37.3, flannel_version 'latest' or like v0.28.11"
+          - cilium_version == 'latest' or cilium_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+          - cilium_cli_version == 'latest' or cilium_cli_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+        fail_msg: >-
+          k8s_install_minor_version must look like 1.37, k8s_upgrade_version like 1.37.3, flannel_version 'latest' or like v0.28.11,
+          cilium_version 'latest' or like 1.20.5 (chart version, without v), cilium_cli_version 'latest' or like v0.20.3
+        quiet: true
+    - name: Check the Cilium cluster ID
+      ansible.builtin.assert:
+        that: cilium_cluster_id is integer and 1 <= cilium_cluster_id <= 255
+        fail_msg: "cilium_cluster_id must be a number from 1 to 255 (not quoted), not {{ cilium_cluster_id }}"
         quiet: true
     - name: Check the ports
       ansible.builtin.assert:

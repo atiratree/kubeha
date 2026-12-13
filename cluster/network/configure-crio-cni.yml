@@ -16,8 +16,10 @@
 # drop-ins are applied in lexical order and later files override earlier ones, so the name should sort last
 - name: Select the CNI network of the pod network plugin in CRI-O
   vars:
+    # the name in the CNI configuration of the plugin (Flannel: 10-flannel.conflist, Cilium: 05-cilium.conflist)
     cni_network_names:
       flannel: cbr0
+      cilium: cilium
   ansible.builtin.copy:
     dest: /etc/crio/crio.conf.d/99-kubeha-cni.conf
     mode: "0644"

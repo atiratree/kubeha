@@ -58,13 +58,20 @@ node_port_range: "30000-32767"
 pod_network_cidr: "10.244.0.0/16"
 # service IP range (kubeadm default), at most a /12, must not overlap with the pod network or the libvirt network of the nodes
 service_cidr: "10.96.0.0/12"
-# CNI plugin installed by cluster/install.yml: flannel
+# CNI plugin installed by cluster/install.yml: flannel or cilium (cilium also replaces kube-proxy), see docs/pod-network.md
 cni_plugin: flannel
 # "latest" or a specific release, e.g. "v0.28.11" (https://github.com/flannel-io/flannel/releases)
 flannel_version: "latest"
 # host-gw: routes pod traffic directly between nodes, faster, requires all nodes in the same L2 network (true for the kubeha network)
 # vxlan: overlay network, works on any network (e.g. when nodes are in different L2 networks)
 flannel_backend: host-gw
+# Cilium chart version, e.g. "1.20.5" (https://github.com/cilium/cilium/releases), or "latest". Pinned, because Cilium is
+# the dataplane of the whole cluster and new minor versions come with upgrade notes. make upgrade-cluster applies it.
+cilium_version: "1.20.5"
+# Cilium CLI (cilium status, cilium connectivity test), "latest" or a release, e.g. "v0.20.3" (https://github.com/cilium/cilium-cli/releases)
+cilium_cli_version: "latest"
+# 1-255, unique among clusters connected with Cilium Cluster Mesh (only used by Cluster Mesh)
+cilium_cluster_id: 1
 
 # lifecycle/renew-certificates.yml
 # recreate kubelet client certificates even when they are not expired

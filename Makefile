@@ -90,6 +90,14 @@ reinstall-cluster: uninstall-cluster install-cluster ## DESTRUCTIVE: uninstall a
 install-flannel: ## Install/upgrade the flannel pod network
 	$(ANSIBLE_PLAYBOOK) cluster/network/install-flannel.yml $(ANSIBLE_ARGS)
 
+.PHONY: install-cilium
+install-cilium: ## Install/upgrade the Cilium pod network (cni_plugin: cilium, e.g. PROFILE=advanced)
+	$(ANSIBLE_PLAYBOOK) cluster/network/install-cilium.yml $(ANSIBLE_ARGS)
+
+.PHONY: verify-cilium
+verify-cilium: ## Run the Cilium connectivity tests (cni_plugin: cilium, e.g. PROFILE=advanced)
+	$(ANSIBLE_PLAYBOOK) cluster/network/verify-cilium.yml $(ANSIBLE_ARGS)
+
 .PHONY: verify-pod-network
 verify-pod-network: ## Verify the pod network with kubectl
 	scripts/verify-pod-network.sh

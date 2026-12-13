@@ -16,6 +16,20 @@
     - name: Install flannel
       when: cni_plugin == 'flannel'
       block:
+        # changing the plugin of a running cluster is not supported, reinstall the cluster instead
+        - name: Find a Cilium installation
+          ansible.builtin.command:
+            cmd: kubectl -n kube-system get daemonset cilium --ignore-not-found -o name
+          register: cilium_daemonset
+          changed_when: false
+          check_mode: false
+        - name: Check that the cluster does not run Cilium
+          ansible.builtin.assert:
+            that: cilium_daemonset.stdout | length == 0
+            fail_msg: >-
+              The cluster runs Cilium, but cni_plugin is flannel. Use the profile of the cluster (e.g. PROFILE=advanced),
+              changing the pod network plugin needs a reinstallation of the cluster.
+            quiet: true
         # github redirects /releases/latest to /releases/tag/<version>
         - name: Resolve latest flannel release
           ansible.builtin.uri:

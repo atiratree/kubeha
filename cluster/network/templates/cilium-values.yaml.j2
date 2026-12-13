@@ -1,0 +1,51 @@
+# Helm values of Cilium, managed by kubeha (cluster/network/templates/cilium-values.yaml.j2), see docs/pod-network.md
+# https://docs.cilium.io/en/stable/helm-reference/
+# Values equal to the defaults of the chart are left out, unless they are a decision of kubeha.
+
+# needed for Cluster Mesh only, but changing them on a running cluster is disruptive (cluster_name, cilium_cluster_id)
+cluster:
+  name: "{{ cluster_name }}"
+  id: {{ cilium_cluster_id }}
+
+# kube-proxy replacement: services, NodePorts, externalIPs and hostPorts in eBPF, kubeadm does not install kube-proxy
+# (proxy.disabled in the kubeadm configuration). Without kube-proxy the agents cannot use the service address of the
+# API server, they connect to the API server VIP (keepalived, in the API server certificate) and the haproxy port.
+# https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/
+kubeProxyReplacement: true
+k8sServiceHost: "{{ hostvars[groups['api'][0]]['ansible_host'] }}"
+k8sServicePort: {{ apiserver_port_frontend }}
+# same range as the API server and the reserved local ports of the nodes (node_port_range)
+nodePort:
+  range: "{{ node_port_range | replace('-', ',') }}"
+
+# pod network: VXLAN between the nodes (works on any network between the nodes, also later across sites)
+routingMode: tunnel
+tunnelProtocol: vxlan
+# the pod CIDR of a node is spec.podCIDR (kube-controller-manager, pod_network_cidr), as with Flannel.
+# The default (cluster-pool) would allocate from 10.0.0.0/8 instead.
+ipam:
+  mode: kubernetes
+k8s:
+  requireIPv4PodCIDR: true
+
+# Istio: the service address is translated in the pod network namespace by the socket load balancer only for host
+# network processes, so that Istio can still redirect connections of pods. Other CNI configurations (Istio CNI plugin)
+# are kept. Istio ambient does not support the eBPF masquerading (bpf.masquerade, off by default).
+# https://docs.cilium.io/en/stable/network/servicemesh/istio/
+# https://istio.io/latest/docs/ambient/install/platform-prerequisites/
+socketLB:
+  hostNamespaceOnly: true
+cni:
+  exclusive: false
+
+# a changed configuration restarts the agents and the operator at the next Helm run
+rollOutCiliumPods: true
+operator:
+  rollOutPods: true
+
+# flows of the pod network: cilium hubble ui, or kubectl -n kube-system port-forward service/hubble-ui 12000:80
+hubble:
+  relay:
+    enabled: true
+  ui:
+    enabled: true

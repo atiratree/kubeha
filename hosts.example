@@ -15,3 +15,5 @@ fedora-master3 ansible_host=192.168.150.xxx
 
 [workers]
 fedora-worker1 ansible_host=192.168.150.xxx
+fedora-worker2 ansible_host=192.168.150.xxx
+fedora-worker3 ansible_host=192.168.150.xxx

@@ -1,0 +1,38 @@
+---
+# Runs the connectivity tests of Cilium (cilium connectivity test) on the first master, see docs/pod-network.md.
+# They create their own namespaces (cilium-test-*), which are deleted afterwards. Takes several minutes.
+# https://docs.cilium.io/en/stable/installation/k8s-install-helm/#validate-the-installation
+- name: Verify Cilium (cilium connectivity test)
+  hosts: masters[0]
+  vars_files:
+    - ../../vars.yaml
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+    - name: Check that the pod network plugin is Cilium
+      ansible.builtin.assert:
+        that: cni_plugin == 'cilium'
+        fail_msg: "cni_plugin is {{ cni_plugin }}, the Cilium tests need cni_plugin: cilium (e.g. make verify-cilium PROFILE=advanced)"
+        quiet: true
+    - name: Run the tests
+      block:
+        - name: Wait until Cilium is ready (cilium status)
+          ansible.builtin.command:
+            cmd: cilium status --wait --wait-duration 5m
+          changed_when: false
+        - name: Run cilium connectivity test
+          ansible.builtin.command:
+            cmd: cilium connectivity test
+          register: connectivity_test
+          changed_when: false
+      always:
+        # the summary of the tests is at the end of the output
+        - name: Show the end of the test output
+          ansible.builtin.debug:
+            msg: "{{ (connectivity_test.stdout_lines | default([]))[-40:] }}"
+        - name: Delete the test namespaces
+          ansible.builtin.shell: |
+            set -o pipefail
+            kubectl get namespaces -o name | { grep '^namespace/cilium-test' || true; } | xargs -r kubectl delete --wait=false
+          register: deleted_namespaces
+          changed_when: deleted_namespaces.stdout | length > 0

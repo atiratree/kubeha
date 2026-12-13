@@ -11,8 +11,10 @@
 - name: Join the other control-plane nodes and the workers
   import_playbook: kubeadm/kubeadm-join-nodes.yml
 # pod network, picked according to cni_plugin variable in ../vars.yaml
-- name: Install the pod network
+- name: Install the pod network (Flannel)
   import_playbook: network/install-flannel.yml
+- name: Install the pod network (Cilium)
+  import_playbook: network/install-cilium.yml
 # CoreDNS is scheduled once the pod network is ready, spread its replicas over the nodes
 - name: Spread CoreDNS
   import_playbook: network/spread-coredns.yml

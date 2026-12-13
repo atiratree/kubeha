@@ -1,0 +1,148 @@
+---
+# Pod network (Cilium with kube-proxy replacement), see docs/pod-network.md
+# https://docs.cilium.io/en/stable/installation/k8s-install-helm/
+# https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/
+- name: Install/upgrade pod network (Cilium)
+  hosts: masters[0]
+  vars_files:
+    - ../../vars.yaml
+  vars:
+    # recommended chart location of the Cilium documentation (signed with cosign)
+    cilium_chart: oci://quay.io/cilium/charts/cilium
+    cilium_values_file: /root/cilium-values.yaml
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+    - name: Install Cilium
+      when: cni_plugin == 'cilium'
+      block:
+        # changing the plugin of a running cluster is not supported, reinstall the cluster instead
+        - name: Find a Flannel installation
+          ansible.builtin.command:
+            cmd: kubectl get namespace kube-flannel --ignore-not-found -o name
+          register: flannel_namespace
+          changed_when: false
+          check_mode: false
+        - name: Check that the cluster does not run Flannel
+          ansible.builtin.assert:
+            that: flannel_namespace.stdout | length == 0
+            fail_msg: >-
+              The cluster runs Flannel, but cni_plugin is cilium. Changing the pod network plugin needs a reinstallation
+              of the cluster (make reinstall-cluster with the new profile).
+            quiet: true
+        - name: Install Helm
+          ansible.builtin.dnf:
+            name: helm
+            state: present
+        # without a version Helm picks the newest release of the chart (pre-releases are skipped)
+        - name: Resolve the latest Cilium chart version
+          ansible.builtin.command:
+            cmd: "helm show chart {{ cilium_chart }}"
+          register: cilium_chart_latest
+          changed_when: false
+          check_mode: false
+          when: cilium_version == 'latest'
+        - name: Set the Cilium chart version
+          ansible.builtin.set_fact:
+            cilium_chart_version: >-
+              {{ cilium_chart_latest.stdout | regex_search('^version: *(\S+)$', '\1', multiline=True) | first
+              if cilium_version == 'latest' else cilium_version }}
+        - name: Check whether Cilium is installed
+          ansible.builtin.command:
+            cmd: helm status cilium --namespace kube-system
+          register: cilium_release
+          changed_when: false
+          failed_when: false
+          check_mode: false
+        - name: Write the Cilium values
+          ansible.builtin.template:
+            src: templates/cilium-values.yaml.j2
+            dest: "{{ cilium_values_file }}"
+            mode: "0644"
+        - name: Install/upgrade Cilium {{ cilium_chart_version }}
+          kubernetes.core.helm:
+            name: cilium
+            chart_ref: "{{ cilium_chart }}"
+            chart_version: "{{ cilium_chart_version }}"
+            release_namespace: kube-system
+            values_files:
+              - "{{ cilium_values_file }}"
+            # values that are not in the file go back to the chart defaults
+            reset_values: true
+        - name: Wait for the Cilium agents to run on all nodes
+          ansible.builtin.command:
+            cmd: kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
+          changed_when: false
+        - name: Wait for the Cilium operator
+          ansible.builtin.command:
+            cmd: kubectl -n kube-system rollout status deployment/cilium-operator --timeout=10m
+          changed_when: false
+        - name: Remember the first installation of Cilium (CRI-O is restarted)
+          ansible.builtin.set_fact:
+            cilium_first_installation: "{{ cilium_release.rc != 0 }}"
+
+# The Cilium documentation asks for a restart of CRI-O after the first installation, so that it uses the CNI
+# configuration of Cilium (05-cilium.conflist). Containers keep running during the restart.
+# https://docs.cilium.io/en/stable/network/kubernetes/configuration/#crio
+- name: Restart CRI-O after the first installation of Cilium
+  hosts: masters:workers
+  serial: 1
+  vars_files:
+    - ../../vars.yaml
+  tasks:
+    - name: Restart CRI-O
+      ansible.builtin.systemd:
+        name: crio
+        state: restarted
+      when:
+        - cni_plugin == 'cilium'
+        - hostvars[groups['masters'][0]]['cilium_first_installation'] | default(false)
+
+# The Cilium CLI checks the installation (cilium status, cilium connectivity test), it does not install or upgrade
+# Cilium: the Helm release is managed by this playbook.
+# https://docs.cilium.io/en/stable/installation/cli-download/
+- name: Install the Cilium CLI and check Cilium
+  hosts: masters[0]
+  vars_files:
+    - ../../vars.yaml
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+    - name: Install the Cilium CLI and check Cilium
+      when: cni_plugin == 'cilium'
+      block:
+        - name: Resolve the latest Cilium CLI release
+          ansible.builtin.uri:
+            url: https://raw.githubusercontent.com/cilium/cilium-cli/main/stable.txt
+            return_content: true
+          register: cilium_cli_stable
+          check_mode: false
+          when: cilium_cli_version == 'latest'
+        - name: Set the Cilium CLI release
+          ansible.builtin.set_fact:
+            cilium_cli_release: "{{ cilium_cli_stable.content | trim if cilium_cli_version == 'latest' else cilium_cli_version }}"
+        - name: Download the Cilium CLI, checksum verified, {{ cilium_cli_release }}
+          vars:
+            cilium_cli_url: "https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_release }}/cilium-linux-amd64.tar.gz"
+          ansible.builtin.get_url:
+            url: "{{ cilium_cli_url }}"
+            checksum: "sha256:{{ cilium_cli_url }}.sha256sum"
+            dest: "/root/cilium-cli-{{ cilium_cli_release }}-linux-amd64.tar.gz"
+            mode: "0644"
+          register: cilium_cli_download
+        # unarchive compares the file with the installed one, it is only replaced when it differs
+        - name: Install the Cilium CLI
+          ansible.builtin.unarchive:
+            src: "{{ cilium_cli_download.dest }}"
+            dest: /usr/local/bin
+            remote_src: true
+            include:
+              - cilium
+        - name: Wait until Cilium is ready (cilium status)
+          ansible.builtin.command:
+            cmd: cilium status --wait --wait-duration 10m
+          register: cilium_status
+          changed_when: false
+        - name: Show the Cilium status
+          ansible.builtin.debug:
+            var: cilium_status.stdout_lines
