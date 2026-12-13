@@ -1,0 +1,53 @@
+---
+# Joins the other control-plane nodes and the workers. Also adds nodes to an existing cluster (new hosts in the
+# hosts file), the nodes that have joined already are skipped.
+# The credentials (a bootstrap token, the hash of the cluster CA and a certificate key with the control plane
+# certificates uploaded for it) are created on the first control-plane node on every run.
+# https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-join/#token-based-discovery-with-ca-pinning
+# https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/high-availability/#steps-for-the-rest-of-the-control-plane-nodes
+- name: Create the credentials to join nodes
+  hosts: masters[0]
+  tasks:
+    # expires after 1 hour, the default (24 hours) is longer than needed
+    - name: Create a bootstrap token
+      ansible.builtin.command:
+        cmd: kubeadm token create --ttl 1h --description "kubeha join" --print-join-command
+      register: join_command
+      changed_when: true
+      no_log: true
+    # the kubeadm-certs secret with the encrypted certificates is deleted after 2 hours
+    - name: Create a certificate key
+      ansible.builtin.command:
+        cmd: kubeadm certs certificate-key
+      register: certificate_key
+      changed_when: false
+      no_log: true
+      when: groups['masters'] | length > 1
+    - name: Upload the control plane certificates, encrypted with the certificate key
+      ansible.builtin.command:
+        cmd: kubeadm init phase upload-certs --upload-certs --certificate-key {{ certificate_key.stdout }}
+      changed_when: true
+      no_log: true
+      when: groups['masters'] | length > 1
+    - name: Store the join credentials
+      ansible.builtin.set_fact:
+        kubeadm_token: "{{ join_command.stdout | regex_search('--token\\s+(\\S+)', '\\1') | first }}"
+        kubeadm_ca_cert_hash: "{{ join_command.stdout | regex_search('--discovery-token-ca-cert-hash\\s+(\\S+)', '\\1') | first }}"
+        kubeadm_certificate_key: "{{ certificate_key.stdout | default('') }}"
+      no_log: true
+# one at a time: every control-plane node adds an etcd member, and the cluster must be healthy before the next one
+- name: Join the other control-plane nodes
+  hosts: masters[1:]
+  serial: 1
+  vars_files:
+    - ../../vars.yaml
+  tasks:
+    - name: Join the control-plane node
+      ansible.builtin.include_tasks: kubeadm-join-node.yml
+- name: Join the worker nodes
+  hosts: workers
+  vars_files:
+    - ../../vars.yaml
+  tasks:
+    - name: Join the worker node
+      ansible.builtin.include_tasks: kubeadm-join-node.yml

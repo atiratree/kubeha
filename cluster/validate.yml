@@ -90,6 +90,13 @@
         that: apiserver_shutdown_delay_duration is match('^[0-9]+s$') and apiserver_shutdown_delay_duration[:-1] | int < 30
         fail_msg: "apiserver_shutdown_delay_duration must be seconds below the termination grace period of 30s, like 15s"
         quiet: true
+    # Kubernetes label values: up to 63 characters, alphanumeric at both ends, '-', '_' and '.' in between
+    - name: Check the topology labels
+      ansible.builtin.assert:
+        that: lookup('vars', item) is match('^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$')
+        fail_msg: "{{ item }} must be a Kubernetes label value (up to 63 letters, digits, '-', '_', '.'), not {{ lookup('vars', item) }}"
+        quiet: true
+      loop: [topology_region, topology_zone]
     - name: Check the kubelet client certificate validity period
       ansible.builtin.assert:
         that: kubelet_client_cert_validity_period == '' or kubelet_client_cert_validity_period is match('^([0-9]+[hms])+$')

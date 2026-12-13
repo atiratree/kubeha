@@ -8,10 +8,10 @@ k8s_install_minor_version: "1.37"
 k8s_upgrade_version: "1.37.3"
 force_upgrade_downgrade: false
 
-# WARNING: setting scheduler_with_ha_apiserver_connection to true might hurt during upgrades
+# kube-controller-manager and kube-scheduler connect to the API server VIP instead of the API server of their node
+# (--master in the kubeadm configuration, https://github.com/kubernetes/kubeadm/issues/2271).
+# WARNING: true might hurt during upgrades, they can then talk to a newer API server than their own version
 # (see https://kubernetes.io/releases/version-skew-policy/#kube-controller-manager-kube-scheduler-and-cloud-controller-manager)
-# overrides KCM and scheduler to use domain name instead of local API endpoint (upstream solution https://github.com/kubernetes/kubernetes/pull/94398)
-# https://github.com/kubernetes/kubeadm/issues/2271
 kcm_scheduler_with_ha_apiserver_connection: false
 
 # SELinux mode of the master and worker nodes: enforcing or permissive
@@ -23,6 +23,11 @@ apiserver_port_backend: "6443"
 # a stopping API server keeps serving this long while its /readyz fails, so that haproxy (marks it down after about 8s)
 # removes it before its connections are closed. Must stay below the termination grace period of the static pod (30s).
 apiserver_shutdown_delay_duration: "15s"
+
+# topology labels of all nodes (topology.kubernetes.io/region and topology.kubernetes.io/zone), set by the kubelet
+# when the node registers. Used by topology-aware routing and later by Istio locality. One zone for the whole cluster.
+topology_region: on-prem
+topology_zone: on-prem-a
 
 # kernel parameter minimums of the master and worker nodes: only raised when the current value is lower
 # (same values as Kubespray, aligned with the OpenShift Node Tuning Operator and kops)

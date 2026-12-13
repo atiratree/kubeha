@@ -1,0 +1,11 @@
+  # nodeRegistration of the init and join configurations (included by kubeadm-init-config.yaml.j2 and kubeadm-join-config.yaml.j2)
+  name: "{{ inventory_hostname }}.kubeha.knet"
+  criSocket: unix:///var/run/crio/crio.sock
+  kubeletExtraArgs:
+    # the address the node registers with: without it the kubelet resolves the node name (needs the DNS VMs)
+    # and falls back to the interface of the default route, which on a master can also carry the API server VIP
+    - name: node-ip
+      value: "{{ hostvars[inventory_hostname]['ansible_host'] }}"
+    # the kubelet may set the topology labels on its own node (NodeRestriction admission plugin)
+    - name: node-labels
+      value: "topology.kubernetes.io/region={{ topology_region }},topology.kubernetes.io/zone={{ topology_zone }}"

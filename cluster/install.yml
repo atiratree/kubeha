@@ -6,17 +6,10 @@
       ansible.builtin.command:
         cmd: "kubeadm config images pull"
       changed_when: true
-# following picked according to kcm_scheduler_with_ha_apiserver_connection variable in ../vars.yaml
 - name: Initialize the first control-plane node
-  import_playbook: kubeadm-init.yml
-- name: Initialize the first control-plane node (kube-controller-manager and scheduler with HA API server connection)
-  import_playbook: kubeadm-init-kcm-scheduler-with-ha-apiserver-connection.yml
-- name: Join the other control-plane nodes
-  import_playbook: kubeadm-join-control-plane-node.yml
-- name: Join the other control-plane nodes (kube-controller-manager and scheduler with HA API server connection)
-  import_playbook: kubeadm-join-control-plane-node-kcm-scheduler-with-ha-apiserver-connection.yml
-- name: Join the worker nodes
-  import_playbook: kubeadm-join-worker-node.yml
+  import_playbook: kubeadm/kubeadm-init.yml
+- name: Join the other control-plane nodes and the workers
+  import_playbook: kubeadm/kubeadm-join-nodes.yml
 # pod network, picked according to cni_plugin variable in ../vars.yaml
 - name: Install the pod network
   import_playbook: network/install-flannel.yml
