@@ -1,0 +1,9 @@
+---
+# Addresses of LoadBalancer services, announced with ARP by Cilium (LB IPAM and L2 announcements), the same for every
+# cluster that uses it. The address pool is in the overlay of the cluster (overlays/<cluster_name>).
+# https://docs.cilium.io/en/stable/network/lb-ipam/
+# https://docs.cilium.io/en/stable/network/l2-announcements/
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - l2-announcement-policy.yaml

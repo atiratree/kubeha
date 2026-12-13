@@ -4,7 +4,8 @@
 Reads the settings as JSON from the KUBEHA_NETWORKS environment variable (set by cluster/validate.yml):
   {"hosts": {"<host>": "<ansible_host>", ...}, "vip_hosts": ["<host of the [api] group>"],
    "libvirt_network_xml": "<content of base/kubeha-network.xml>", "pod_network_cidr": "...", "service_cidr": "...",
-   "node_cidr_mask_size": 24, "k8s_nodes": <number of masters and workers>}
+   "node_cidr_mask_size": 24, "k8s_nodes": <number of masters and workers>,
+   "lb_ip_pool_blocks": [{"start": "...", "stop": "..."} or {"cidr": "..."}, ...]}
 Prints one line per problem and exits with 1 when there are problems.
 """
 import ipaddress
@@ -76,6 +77,32 @@ for host, address in addresses.items():
     for name, net in (("pod_network_cidr", pod_network), ("service_cidr", service_network)):
         if net and address in net:
             errors.append(f"{host} ({address}) is inside {name} {net}")
+
+# addresses of LoadBalancer services (Cilium LB IPAM, announced with ARP): in the libvirt network, outside of its DHCP
+# range, not the gateway and not an address of a host (e.g. the API server VIP)
+for block in data.get("lb_ip_pool_blocks") or []:
+    try:
+        if "cidr" in block:
+            net = ipaddress.ip_network(block["cidr"], strict=True)
+            first, last, name = net[0], net[-1], f"LoadBalancer address block {net}"
+        else:
+            first, last = ipaddress.ip_address(block["start"]), ipaddress.ip_address(block.get("stop", block["start"]))
+            name = f"LoadBalancer address block {first}-{last}"
+    except (KeyError, TypeError, ValueError) as error:
+        errors.append(f"LoadBalancer address block {block!r} is not valid: {error}")
+        continue
+    if first > last:
+        errors.append(f"{name}: start is after stop")
+        continue
+    if node_network and (first not in node_network or last not in node_network):
+        errors.append(f"{name} is not in the libvirt network {node_network}")
+    if dhcp_start and first <= dhcp_end and last >= dhcp_start:
+        errors.append(f"{name} overlaps the DHCP range {dhcp_start}-{dhcp_end} of the libvirt network")
+    if gateway and first <= gateway <= last:
+        errors.append(f"{name} contains the address of the libvirt network gateway {gateway}")
+    for host, address in addresses.items():
+        if first <= address <= last:
+            errors.append(f"{name} contains the address of {host} ({address})")
 
 # kube-apiserver accepts IPv4 service networks up to a /12
 if service_network and service_network.version == 4 and service_network.prefixlen < 12:

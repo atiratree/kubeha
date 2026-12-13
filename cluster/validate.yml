@@ -11,6 +11,7 @@
     # kube-controller-manager default (--node-cidr-mask-size): every node gets a /24 of the pod network
     node_cidr_mask_size: 24
     cluster_hosts: "{{ groups['dns'] | default([]) + groups['api'] | default([]) + groups['masters'] | default([]) + groups['workers'] | default([]) }}"
+    lb_ip_pool_file: "{{ (playbook_dir ~ '/../gitops/platform/cilium-lb/overlays/' ~ cluster_name ~ '/ip-pool.yaml') | realpath }}"
   tasks:
   # inventory
     - name: Check that there are masters
@@ -117,6 +118,13 @@
         that: kubelet_client_cert_validity_period == '' or kubelet_client_cert_validity_period is match('^([0-9]+[hms])+$')
         fail_msg: "kubelet_client_cert_validity_period must be empty or a duration like 20m or 8760h"
         quiet: true
+    # Cilium: the address pool of the LoadBalancer services of the cluster (gitops/platform/cilium-lb/overlays/<cluster_name>)
+    - name: Check that the cluster has a LoadBalancer address pool
+      ansible.builtin.assert:
+        that: lb_ip_pool_file is file
+        fail_msg: "cni_plugin cilium needs the LoadBalancer address pool {{ lb_ip_pool_file }} (copy and adapt the one of another cluster)"
+        quiet: true
+      when: cni_plugin == 'cilium'
     # networks, the libvirt network of the nodes is read from base/kubeha-network.xml
     - name: Check the networks (libvirt network, addresses, pod and service networks)
       ansible.builtin.script: check-networks.py
@@ -133,6 +141,11 @@
           service_cidr: "{{ service_cidr }}"
           node_cidr_mask_size: "{{ node_cidr_mask_size | int }}"
           k8s_nodes: "{{ (groups['masters'] | default([]) + groups['workers'] | default([])) | length }}"
+          # blocks of the CiliumLoadBalancerIPPool objects in the file ({start, stop} or {cidr})
+          lb_ip_pool_blocks: >-
+            {{ (lookup('file', lb_ip_pool_file) | from_yaml_all | selectattr('kind', 'defined')
+            | selectattr('kind', 'equalto', 'CiliumLoadBalancerIPPool') | map(attribute='spec.blocks') | flatten)
+            if cni_plugin == 'cilium' and lb_ip_pool_file is file else [] }}
       register: network_check
       changed_when: false
       failed_when: false

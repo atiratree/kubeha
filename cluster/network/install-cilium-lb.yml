@@ -1,0 +1,50 @@
+---
+# Addresses of LoadBalancer services with Cilium (LB IPAM and L2 announcements), see docs/pod-network.md.
+# Applies gitops/platform/cilium-lb/overlays/<cluster_name> with kubectl (kustomize). The objects are meant to be applied
+# by Argo CD from Git later, which then takes them over. Objects removed from the files are not deleted here.
+# https://docs.cilium.io/en/stable/network/lb-ipam/
+# https://docs.cilium.io/en/stable/network/l2-announcements/
+- name: Install the LoadBalancer addresses (Cilium)
+  hosts: masters[0]
+  vars_files:
+    - ../../vars.yaml
+  vars:
+    cilium_lb_dir: /root/kubeha-gitops/cilium-lb
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+    - name: Install the LoadBalancer addresses
+      when: cni_plugin == 'cilium'
+      block:
+        # the CRDs are created by the Cilium operator
+        - name: Wait for the CRDs of the address pool and the announcement policy
+          ansible.builtin.command:
+            cmd: >-
+              kubectl wait --for condition=established --timeout=5m
+              crd/ciliumloadbalancerippools.cilium.io crd/ciliuml2announcementpolicies.cilium.io
+          changed_when: false
+        # the overlay refers to the base, so the whole directory is copied
+        - name: Copy gitops/platform/cilium-lb
+          ansible.builtin.copy:
+            src: ../../gitops/platform/cilium-lb/
+            dest: "{{ cilium_lb_dir }}/"
+            mode: "0644"
+            directory_mode: "0755"
+        - name: Apply the address pool and the announcement policy of {{ cluster_name }}
+          ansible.builtin.command:
+            cmd: "kubectl apply -k {{ cilium_lb_dir }}/overlays/{{ cluster_name }}"
+          register: cilium_lb_apply
+          changed_when: cilium_lb_apply.stdout is search('created|configured')
+        - name: Wait until the Cilium operator has checked the address pools
+          ansible.builtin.command:
+            cmd: kubectl get ciliumloadbalancerippools.cilium.io -o jsonpath='{.items[*].status.conditions[?(@.type=="cilium.io/PoolConflict")].status}'
+          register: pool_conflict
+          changed_when: false
+          until: pool_conflict.stdout | length > 0
+          retries: 30
+          delay: 2
+        - name: Check that the address pool does not conflict with another pool
+          ansible.builtin.assert:
+            that: "'True' not in pool_conflict.stdout"
+            fail_msg: "a CiliumLoadBalancerIPPool reports a conflict: kubectl describe ciliumloadbalancerippools"
+            quiet: true

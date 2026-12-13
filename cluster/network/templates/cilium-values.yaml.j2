@@ -38,6 +38,14 @@ socketLB:
 cni:
   exclusive: false
 
+# addresses of LoadBalancer services announced with ARP in the network of the nodes (needs the kube-proxy replacement).
+# LB IPAM is always on and allocates once a pool exists. The pool and the announcement policy are in
+# gitops/platform/cilium-lb (cluster/network/install-cilium-lb.yml). The lease timings and the client rate limit
+# (10/20: about 50 services, one request per service and renew deadline of 5 s) stay at the defaults.
+# https://docs.cilium.io/en/stable/network/l2-announcements/
+l2announcements:
+  enabled: true
+
 # a changed configuration restarts the agents and the operator at the next Helm run
 rollOutCiliumPods: true
 operator:

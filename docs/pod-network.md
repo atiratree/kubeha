@@ -43,6 +43,17 @@ with the values of [cluster/network/templates/cilium-values.yaml.j2](../cluster/
 - After the first installation CRI-O is restarted on every node, as the [Cilium documentation](https://docs.cilium.io/en/stable/network/kubernetes/configuration/#crio) asks for.
 - The [Cilium CLI](https://github.com/cilium/cilium-cli) (`cilium_cli_version`, checksum verified) is installed on the first master for `cilium status` and `cilium connectivity test`. It does not install or upgrade Cilium, the Helm release is managed by the playbook.
 
+### LoadBalancer Addresses
+
+With Cilium, `LoadBalancer` services get an address in the libvirt network of the nodes ([LB IPAM](https://docs.cilium.io/en/stable/network/lb-ipam/)), which a worker announces with ARP ([L2 announcements](https://docs.cilium.io/en/stable/network/l2-announcements/)), so they are reachable from the libvirt host:
+
+- The address pool (`CiliumLoadBalancerIPPool`, `192.168.150.3-192.168.150.9`) and the announcement policy (`CiliumL2AnnouncementPolicy`, workers, interfaces `^en.*`) are in [gitops/platform/cilium-lb](../gitops/platform/cilium-lb), the pool in the overlay of the cluster (`overlays/<cluster_name>`). `make validate` checks that the pool is in the libvirt network, outside of its DHCP range and not an address of a host or the API server VIP.
+- [cluster/network/install-cilium-lb.yml](../cluster/network/install-cilium-lb.yml) applies them with `kubectl apply -k` (`make install-cilium-lb`, also part of the installation). Objects removed from the files are not deleted.
+- A service gets the next free address, or a fixed one with the annotation `lbipam.cilium.io/ips`.
+- For each service one worker holds a lease (`cilium-l2announce-<namespace>-<service>` in `kube-system`) and answers ARP requests. Another worker takes over 10 to 20 s after it fails.
+  `externalTrafficPolicy: Local` is not supported with L2 announcements.
+- [scripts/tests/test-lb-failover.sh](../scripts/tests/test-lb-failover.sh) shuts down the announcing worker and measures how long the address does not answer.
+
 `make install-cilium` installs or upgrades Cilium (and `make upgrade-cluster` after the nodes), `make verify-cilium` runs `cilium connectivity test` (several minutes, its namespaces are deleted afterwards).
 `cluster/uninstall.yml` removes the files Cilium leaves on the nodes and reboots the nodes that ran Cilium, which clears its eBPF programs, interfaces and iptables chains.
 

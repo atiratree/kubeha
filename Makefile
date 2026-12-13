@@ -94,6 +94,10 @@ install-flannel: ## Install/upgrade the flannel pod network
 install-cilium: ## Install/upgrade the Cilium pod network (cni_plugin: cilium, e.g. PROFILE=advanced)
 	$(ANSIBLE_PLAYBOOK) cluster/network/install-cilium.yml $(ANSIBLE_ARGS)
 
+.PHONY: install-cilium-lb
+install-cilium-lb: ## Apply the LoadBalancer address pool and ARP announcements of Cilium (gitops/platform/cilium-lb)
+	$(ANSIBLE_PLAYBOOK) cluster/network/install-cilium-lb.yml $(ANSIBLE_ARGS)
+
 .PHONY: verify-cilium
 verify-cilium: ## Run the Cilium connectivity tests (cni_plugin: cilium, e.g. PROFILE=advanced)
 	$(ANSIBLE_PLAYBOOK) cluster/network/verify-cilium.yml $(ANSIBLE_ARGS)
