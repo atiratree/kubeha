@@ -90,6 +90,12 @@
         that: apiserver_shutdown_delay_duration is match('^[0-9]+s$') and apiserver_shutdown_delay_duration[:-1] | int < 30
         fail_msg: "apiserver_shutdown_delay_duration must be seconds below the termination grace period of 30s, like 15s"
         quiet: true
+    # used in names of Kubernetes objects and files, and as the Cilium cluster name (at most 32 characters)
+    - name: Check the cluster name
+      ansible.builtin.assert:
+        that: cluster_name is string and cluster_name is match('^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$')
+        fail_msg: "cluster_name must be lowercase letters, digits and '-' (at most 32 characters, no '-' at the ends), not {{ cluster_name }}"
+        quiet: true
     # Kubernetes label values: up to 63 characters, alphanumeric at both ends, '-', '_' and '.' in between
     - name: Check the topology labels
       ansible.builtin.assert:

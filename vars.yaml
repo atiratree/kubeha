@@ -24,10 +24,12 @@ apiserver_port_backend: "6443"
 # removes it before its connections are closed. Must stay below the termination grace period of the static pod (30s).
 apiserver_shutdown_delay_duration: "15s"
 
+# name of the cluster: lowercase letters, digits and '-', at most 32 characters (limit of the Cilium cluster name)
+cluster_name: on-prem-a
 # topology labels of all nodes (topology.kubernetes.io/region and topology.kubernetes.io/zone), set by the kubelet
 # when the node registers. Used by topology-aware routing and later by Istio locality. One zone for the whole cluster.
 topology_region: on-prem
-topology_zone: on-prem-a
+topology_zone: "{{ cluster_name }}"
 
 # kernel parameter minimums of the master and worker nodes: only raised when the current value is lower
 # (same values as Kubespray, aligned with the OpenShift Node Tuning Operator and kops)

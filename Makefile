@@ -4,11 +4,24 @@
 #   make install-cluster ANSIBLE_ARGS="-v"
 # Environment variables can be passed on the command line, e.g.:
 #   make install-cluster ANSIBLE_HOST_KEY_CHECKING=False
+# A profile overrides variables of vars.yaml with profiles/<name>.yaml (passed as extra variables), e.g.:
+#   make install-cluster PROFILE=advanced
+# Use the same profile for every target of a cluster.
 
 ANSIBLE_PLAYBOOK ?= ansible-playbook
 ANSIBLE_ARGS ?=
 # VMs for update-hosts (host pattern from the hosts file)
 VMS ?= dns:masters:workers
+# profile with overrides of vars.yaml (profiles/<name>.yaml), empty for none
+PROFILE ?=
+
+ifneq ($(PROFILE),)
+PROFILE_FILE := profiles/$(PROFILE).yaml
+ifeq ($(wildcard $(PROFILE_FILE)),)
+$(error PROFILE=$(PROFILE): $(PROFILE_FILE) does not exist)
+endif
+override ANSIBLE_ARGS += -e @$(PROFILE_FILE)
+endif
 
 .DEFAULT_GOAL := help
 
@@ -127,6 +140,6 @@ lint: ## Lint the playbooks and YAML files with ansible-lint (install it first, 
 
 .PHONY: help
 help: ## Show this help
-	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make \033[36m<target>\033[0m [ANSIBLE_ARGS=...] [VMS=...]\n"} \
+	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make \033[36m<target>\033[0m [ANSIBLE_ARGS=...] [VMS=...] [PROFILE=...]\n"} \
 		/^[a-zA-Z0-9_-]+:.*##/ { printf "  \033[36m%-28s\033[0m %s\n", $$1, $$2 } \
 		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) }' $(MAKEFILE_LIST)
