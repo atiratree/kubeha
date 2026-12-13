@@ -311,56 +311,59 @@
         # https://www.haproxy.com/blog/how-to-enable-health-checks-in-haproxy/
         # https://www.server-world.info/en/note?os=Fedora_45&p=haproxy&f=1
         # https://www.server-world.info/en/note?os=Fedora_45&p=haproxy&f=5
+        # https://docs.haproxy.org/3.2/configuration.html#4.2-http-check%20send
+        # https://kubernetes.io/docs/reference/using-api/health-checks/
         content: |
           #---------------------------------------------------------------------
           # Global settings
           #---------------------------------------------------------------------
           global
-          log /dev/log local0
-          log /dev/log local1 notice
-          daemon
+              log /dev/log local0
+              log /dev/log local1 notice
+              daemon
+              # state of the servers: echo "show stat" | socat stdio /run/haproxy.sock (labelled for haproxy by the SELinux policy)
+              stats socket /run/haproxy.sock mode 600 level admin
 
           #---------------------------------------------------------------------
-          # common defaults that all the 'listen' and 'backend' sections will
-          # use if not designated in their block
+          # defaults: the API server connections are passed through (TLS), mode tcp
           #---------------------------------------------------------------------
           defaults
-          mode                    http
-          log                     global
-          option                  httplog
-          option                  dontlognull
-          option http-server-close
-          option forwardfor       except 127.0.0.0/8
-          option                  redispatch
-          retries                 1
-          timeout http-request    10s
-          timeout queue           20s
-          timeout connect         5s
-          timeout client          86400s
-          timeout server          120s
-          timeout http-keep-alive 10s
-          timeout check           10s
+              mode                    tcp
+              log                     global
+              option                  tcplog
+              option                  dontlognull
+              option                  redispatch
+              retries                 1
+              timeout queue           20s
+              timeout connect         5s
+              # long-lived watch connections, Kubernetes clients send HTTP/2 pings when idle
+              timeout client          86400s
+              timeout server          120s
+              # a hanging API server is marked down after about 3 checks (inter 2s)
+              timeout check           2s
 
           #---------------------------------------------------------------------
           # apiserver frontend which proxys to the control plane nodes
           #---------------------------------------------------------------------
           frontend apiserver
-          bind *:{{ apiserver_port_frontend }}
-          mode tcp
-          option tcplog
-          default_backend apiserver-backend
+              bind *:{{ apiserver_port_frontend }}
+              default_backend apiserver-backend
 
           #---------------------------------------------------------------------
           # round robin balancing for apiserver
           #---------------------------------------------------------------------
           backend apiserver-backend
-          option httpchk GET /healthz
-          http-check expect status 200
-          mode tcp
-          option ssl-hello-chk
-          balance     roundrobin
+              balance roundrobin
+              # HTTP check over TLS: /readyz fails while an API server starts and during its shutdown (shutdown-delay-duration)
+              option httpchk
+              http-check connect ssl
+              http-check send meth GET uri /readyz ver HTTP/1.1 hdr Host localhost
+              http-check expect status 200
+              # verify none: haproxy is installed before kubeadm init creates the CA
+              # shutdown-sessions: clients connected to a server marked down (e.g. watches) reconnect to a healthy one
+              default-server check inter 2s fall 3 rise 2 verify none on-marked-down shutdown-sessions
           {% for host in groups['masters'] %}
-          server {{ host }} {{ hostvars[host]['ansible_host'] }}:{{ apiserver_port_backend }} check
+              server {{ host }} {{ hostvars[host]['ansible_host'] }}:{{ apiserver_port_backend }}
           {% endfor %}
     - name: Start/enable haproxy service to provide roundrobin loadbalancing between apiservers
       ansible.builtin.systemd:

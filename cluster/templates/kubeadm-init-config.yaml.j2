@@ -19,6 +19,10 @@ networking:
   podSubnet: "{{ pod_network_cidr }}"
   serviceSubnet: "{{ service_cidr }}"
 apiServer:
+  extraArgs:
+    # graceful shutdown behind haproxy, see apiserver_shutdown_delay_duration in vars.yaml
+    - name: shutdown-delay-duration
+      value: "{{ apiserver_shutdown_delay_duration }}"
   # additional names of the API server certificate: the API server VIP address ([api] group in the hosts file),
   # so that clients can connect to the VIP without DNS (kubeadm adds api-kube.kubeha.knet from controlPlaneEndpoint)
   certSANs:

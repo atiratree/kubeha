@@ -20,6 +20,9 @@ selinux_state: enforcing
 
 apiserver_port_frontend: "8443"
 apiserver_port_backend: "6443"
+# a stopping API server keeps serving this long while its /readyz fails, so that haproxy (marks it down after about 8s)
+# removes it before its connections are closed. Must stay below the termination grace period of the static pod (30s).
+apiserver_shutdown_delay_duration: "15s"
 
 # kernel parameter minimums of the master and worker nodes: only raised when the current value is lower
 # (same values as Kubespray, aligned with the OpenShift Node Tuning Operator and kops)
