@@ -22,6 +22,12 @@ controlPlaneEndpoint: "api-kube.kubeha.knet:{{ apiserver_port_frontend }}"
 networking:
   podSubnet: "{{ pod_network_cidr }}"
   serviceSubnet: "{{ service_cidr }}"
+{% if cni_plugin == 'cilium' %}
+# Cilium replaces kube-proxy (kubeProxyReplacement), kubeadm does not install it. The setting is stored in the
+# kubeadm-config ConfigMap, so kubeadm upgrade does not install kube-proxy either.
+proxy:
+  disabled: true
+{% endif %}
 apiServer:
   extraArgs:
     # graceful shutdown behind haproxy, see apiserver_shutdown_delay_duration in vars.yaml
