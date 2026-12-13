@@ -60,7 +60,7 @@
         that: lookup('vars', item) is boolean
         fail_msg: "{{ item }} must be true or false (not quoted), not {{ lookup('vars', item) }}"
         quiet: true
-      loop: [force_upgrade_downgrade, kcm_scheduler_with_ha_apiserver_connection, force_kubelet_client_cert_recreation]
+      loop: [force_upgrade_downgrade, kcm_scheduler_with_ha_apiserver_connection, force_kubelet_client_cert_recreation, cilium_l2_announcements]
     - name: Check the version formats
       ansible.builtin.assert:
         that:
@@ -124,7 +124,7 @@
         that: lb_ip_pool_file is file
         fail_msg: "cni_plugin cilium needs the LoadBalancer address pool {{ lb_ip_pool_file }} (copy and adapt the one of another cluster)"
         quiet: true
-      when: cni_plugin == 'cilium'
+      when: cni_plugin == 'cilium' and cilium_l2_announcements
     # networks, the libvirt network of the nodes is read from base/kubeha-network.xml
     - name: Check the networks (libvirt network, addresses, pod and service networks)
       ansible.builtin.script: check-networks.py
@@ -145,7 +145,7 @@
           lb_ip_pool_blocks: >-
             {{ (lookup('file', lb_ip_pool_file) | from_yaml_all | selectattr('kind', 'defined')
             | selectattr('kind', 'equalto', 'CiliumLoadBalancerIPPool') | map(attribute='spec.blocks') | flatten)
-            if cni_plugin == 'cilium' and lb_ip_pool_file is file else [] }}
+            if cni_plugin == 'cilium' and cilium_l2_announcements and lb_ip_pool_file is file else [] }}
       register: network_check
       changed_when: false
       failed_when: false

@@ -72,6 +72,12 @@ cilium_version: "1.20.5"
 cilium_cli_version: "latest"
 # 1-255, unique among clusters connected with Cilium Cluster Mesh (only used by Cluster Mesh)
 cilium_cluster_id: 1
+# address or name of the API server for the Cilium agents, which start before the service address of the API server
+# works (kube-proxy replacement): the API server VIP of the [api] group, in the API server certificate
+cilium_k8s_service_host: "{{ hostvars[groups['api'][0]]['ansible_host'] }}"
+# addresses of LoadBalancer services from the pool in gitops/platform/cilium-lb, announced with ARP in the node network.
+# false where load balancers of the infrastructure provide the addresses (e.g. AWS)
+cilium_l2_announcements: true
 
 # lifecycle/renew-certificates.yml
 # recreate kubelet client certificates even when they are not expired

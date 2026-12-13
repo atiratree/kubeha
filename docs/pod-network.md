@@ -45,7 +45,7 @@ with the values of [cluster/network/templates/cilium-values.yaml.j2](../cluster/
 
 ### LoadBalancer Addresses
 
-With Cilium, `LoadBalancer` services get an address in the libvirt network of the nodes ([LB IPAM](https://docs.cilium.io/en/stable/network/lb-ipam/)), which a worker announces with ARP ([L2 announcements](https://docs.cilium.io/en/stable/network/l2-announcements/)), so they are reachable from the libvirt host:
+With Cilium and `cilium_l2_announcements: true` (default), `LoadBalancer` services get an address in the libvirt network of the nodes ([LB IPAM](https://docs.cilium.io/en/stable/network/lb-ipam/)), which a worker announces with ARP ([L2 announcements](https://docs.cilium.io/en/stable/network/l2-announcements/)), so they are reachable from the libvirt host:
 
 - The address pool (`CiliumLoadBalancerIPPool`, `192.168.150.3-192.168.150.9`) and the announcement policy (`CiliumL2AnnouncementPolicy`, workers, interfaces `^en.*`) are in [gitops/platform/cilium-lb](../gitops/platform/cilium-lb), the pool in the overlay of the cluster (`overlays/<cluster_name>`). `make validate` checks that the pool is in the libvirt network, outside of its DHCP range and not an address of a host or the API server VIP.
 - [cluster/network/install-cilium-lb.yml](../cluster/network/install-cilium-lb.yml) applies them with `kubectl apply -k` (`make install-cilium-lb`, also part of the installation). Objects removed from the files are not deleted.

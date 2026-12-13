@@ -12,7 +12,7 @@ cluster:
 # API server, they connect to the API server VIP (keepalived, in the API server certificate) and the haproxy port.
 # https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/
 kubeProxyReplacement: true
-k8sServiceHost: "{{ hostvars[groups['api'][0]]['ansible_host'] }}"
+k8sServiceHost: "{{ cilium_k8s_service_host }}"
 k8sServicePort: {{ apiserver_port_frontend }}
 # same range as the API server and the reserved local ports of the nodes (node_port_range)
 nodePort:
@@ -30,21 +30,25 @@ k8s:
 
 # Istio: the service address is translated in the pod network namespace by the socket load balancer only for host
 # network processes, so that Istio can still redirect connections of pods. Other CNI configurations (Istio CNI plugin)
-# are kept. Istio ambient does not support the eBPF masquerading (bpf.masquerade, off by default).
+# are kept. Istio ambient does not support the eBPF masquerading: off, also should the default of the chart change.
 # https://docs.cilium.io/en/stable/network/servicemesh/istio/
 # https://istio.io/latest/docs/ambient/install/platform-prerequisites/
 socketLB:
   hostNamespaceOnly: true
 cni:
   exclusive: false
+bpf:
+  masquerade: false
 
 # addresses of LoadBalancer services announced with ARP in the network of the nodes (needs the kube-proxy replacement).
 # LB IPAM is always on and allocates once a pool exists. The pool and the announcement policy are in
 # gitops/platform/cilium-lb (cluster/network/install-cilium-lb.yml). The lease timings and the client rate limit
 # (10/20: about 50 services, one request per service and renew deadline of 5 s) stay at the defaults.
 # https://docs.cilium.io/en/stable/network/l2-announcements/
+{% if cilium_l2_announcements %}
 l2announcements:
   enabled: true
+{% endif %}
 
 # a changed configuration restarts the agents and the operator at the next Helm run
 rollOutCiliumPods: true

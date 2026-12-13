@@ -1,6 +1,6 @@
 ---
 # Addresses of LoadBalancer services with Cilium (LB IPAM and L2 announcements), see docs/pod-network.md.
-# Applies gitops/platform/cilium-lb/overlays/<cluster_name> with kubectl (kustomize). The objects are meant to be applied
+# Applies gitops/platform/cilium-lb/overlays/<cluster_name> with kubectl (kustomize), with cilium_l2_announcements. The objects are meant to be applied
 # by Argo CD from Git later, which then takes them over. Objects removed from the files are not deleted here.
 # https://docs.cilium.io/en/stable/network/lb-ipam/
 # https://docs.cilium.io/en/stable/network/l2-announcements/
@@ -14,7 +14,7 @@
     KUBECONFIG: /etc/kubernetes/admin.conf
   tasks:
     - name: Install the LoadBalancer addresses
-      when: cni_plugin == 'cilium'
+      when: cni_plugin == 'cilium' and cilium_l2_announcements
       block:
         # the CRDs are created by the Cilium operator
         - name: Wait for the CRDs of the address pool and the announcement policy
