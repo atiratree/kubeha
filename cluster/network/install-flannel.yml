@@ -44,7 +44,7 @@
         - name: Set flannel release
           ansible.builtin.set_fact:
             flannel_release: "{{ flannel_latest.location | basename if flannel_version == 'latest' else flannel_version }}"
-        - name: Download flannel manifest ({{ flannel_release }})
+        - name: Download flannel manifest ({{ flannel_release | default(flannel_version) }})
           ansible.builtin.get_url:
             url: "https://github.com/flannel-io/flannel/releases/download/{{ flannel_release }}/kube-flannel.yml"
             dest: "{{ flannel_manifest }}"

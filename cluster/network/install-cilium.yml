@@ -59,7 +59,7 @@
             src: templates/cilium-values.yaml.j2
             dest: "{{ cilium_values_file }}"
             mode: "0644"
-        - name: Install/upgrade Cilium {{ cilium_chart_version }}
+        - name: Install/upgrade Cilium {{ cilium_chart_version | default(cilium_version) }}
           kubernetes.core.helm:
             name: cilium
             chart_ref: "{{ cilium_chart }}"
@@ -121,7 +121,7 @@
         - name: Set the Cilium CLI release
           ansible.builtin.set_fact:
             cilium_cli_release: "{{ cilium_cli_stable.content | trim if cilium_cli_version == 'latest' else cilium_cli_version }}"
-        - name: Download the Cilium CLI, checksum verified, {{ cilium_cli_release }}
+        - name: Download the Cilium CLI, checksum verified, {{ cilium_cli_release | default(cilium_cli_version) }}
           vars:
             cilium_cli_url: "https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_release }}/cilium-linux-amd64.tar.gz"
           ansible.builtin.get_url:
