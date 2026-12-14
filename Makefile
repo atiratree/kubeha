@@ -22,6 +22,8 @@ $(error PROFILE=$(PROFILE): profiles/$(PROFILE).yaml does not exist)
 endif
 override ANSIBLE_ARGS := -e profile=$(PROFILE) $(ANSIBLE_ARGS)
 endif
+# active profile: PROFILE or profile in vars.yaml
+ACTIVE_PROFILE := $(or $(PROFILE),$(shell sed -n 's/^profile:[[:space:]]*["'"'"']\{0,1\}\([a-zA-Z0-9_-]*\).*/\1/p' vars.yaml))
 
 .DEFAULT_GOAL := help
 
@@ -31,6 +33,16 @@ define confirm
 	@if [ "$(CONFIRM)" != "yes" ]; then \
 		read -r -p "$(1) Type 'yes' to continue: " answer; \
 		[ "$$answer" = "yes" ] || { echo "Aborted."; exit 1; }; \
+	fi
+endef
+
+# Targets marked [basic] or [advanced] in their help text only work with that profile, they stop with another one.
+# Unmarked targets work with every profile.
+# usage: $(call require_profile,<profile>)
+define require_profile
+	@if [ "$(ACTIVE_PROFILE)" != "$(1)" ]; then \
+		echo "This target needs the $(1) profile, the active profile is $(ACTIVE_PROFILE) (profile in vars.yaml, or PROFILE=$(1))." >&2; \
+		exit 1; \
 	fi
 endef
 
@@ -65,7 +77,7 @@ regenerate-host-keys: ## Regenerate ssh host keys in the dns, master and worker 
 	ansible dns:masters:workers -m shell -a 'rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart sshd' $(ANSIBLE_ARGS)
 
 .PHONY: validate
-validate: ## Check the hosts file and vars.yaml (also done at the start of the install and upgrade playbooks)
+validate: ## Check the hosts file, vars.yaml and the profile (also done at the start of the install and upgrade playbooks)
 	$(ANSIBLE_PLAYBOOK) cluster/validate.yml $(ANSIBLE_ARGS)
 
 ##@ Installation
@@ -87,19 +99,23 @@ uninstall-cluster: ## DESTRUCTIVE: uninstall Kubernetes from the nodes, VMs are 
 reinstall-cluster: uninstall-cluster install-cluster ## DESTRUCTIVE: uninstall and install the cluster again (CONFIRM=yes skips the prompt)
 
 .PHONY: install-flannel
-install-flannel: ## Install/upgrade the flannel pod network
+install-flannel: ## [basic] Install/upgrade the flannel pod network
+	$(call require_profile,basic)
 	$(ANSIBLE_PLAYBOOK) cluster/network/install-flannel.yml $(ANSIBLE_ARGS)
 
 .PHONY: install-cilium
-install-cilium: ## Install/upgrade the Cilium pod network (profile: advanced)
+install-cilium: ## [advanced] Install/upgrade the Cilium pod network
+	$(call require_profile,advanced)
 	$(ANSIBLE_PLAYBOOK) cluster/network/install-cilium.yml $(ANSIBLE_ARGS)
 
 .PHONY: install-cilium-lb
-install-cilium-lb: ## Apply the LoadBalancer address pool and ARP announcements of Cilium (gitops/platform/cilium-lb)
+install-cilium-lb: ## [advanced] Apply the LoadBalancer address pool and ARP announcements of Cilium (gitops/platform/cilium-lb)
+	$(call require_profile,advanced)
 	$(ANSIBLE_PLAYBOOK) cluster/network/install-cilium-lb.yml $(ANSIBLE_ARGS)
 
 .PHONY: verify-cilium
-verify-cilium: ## Run the Cilium connectivity tests (profile: advanced)
+verify-cilium: ## [advanced] Run the Cilium connectivity tests
+	$(call require_profile,advanced)
 	$(ANSIBLE_PLAYBOOK) cluster/network/verify-cilium.yml $(ANSIBLE_ARGS)
 
 .PHONY: verify-pod-network
@@ -152,6 +168,12 @@ lint: ## Lint the playbooks and YAML files with ansible-lint (install it first, 
 
 .PHONY: help
 help: ## Show this help
-	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make \033[36m<target>\033[0m [ANSIBLE_ARGS=...] [VMS=...] [PROFILE=...]\n"} \
-		/^[a-zA-Z0-9_-]+:.*##/ { printf "  \033[36m%-28s\033[0m %s\n", $$1, $$2 } \
+	@awk -v profile="$(ACTIVE_PROFILE)" 'BEGIN {FS = ":.*## *"; \
+			printf "Usage: make \033[36m<target>\033[0m [ANSIBLE_ARGS=...] [VMS=...] [PROFILE=...]\n"; \
+			printf "Active profile: \033[1m%s\033[0m (profile in vars.yaml, PROFILE for a single run).\n", profile; \
+			printf "Targets marked [basic] or [advanced] need that profile, the others work with every profile.\n"} \
+		/^[a-zA-Z0-9_-]+:.*##/ { desc = $$2; tag = ""; \
+			if (match(desc, /^\[[a-z]+\] /)) { tag = substr(desc, 2, RLENGTH - 3); desc = substr(desc, RLENGTH + 1) } \
+			color = (tag == "" ? "" : (tag == profile ? "\033[32m" : "\033[2m")); \
+			printf "  \033[36m%-28s\033[0m %s%-10s\033[0m %s\n", $$1, color, (tag == "" ? "" : "[" tag "]"), desc } \
 		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) }' $(MAKEFILE_LIST)
