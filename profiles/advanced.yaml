@@ -1,7 +1,7 @@
 ---
 # Variables of the advanced cluster (docs/scaleup-multicluster), the same variables as profiles/basic.yaml with Cilium
-# instead of Flannel: make <target> PROFILE=advanced or ansible-playbook -e @profiles/advanced.yaml.
-# vars.yaml has the variables of all clusters.
+# instead of Flannel. Selected with profile: advanced in vars.yaml, or for a single run with make <target> PROFILE=advanced.
+# vars.yaml has the variables of all clusters, the variables of this file take precedence.
 
 # kernel of the master and worker nodes (cluster/configure-kernel.yml), see profiles/basic.yaml.
 # Cilium (up to at least 1.20.5) cannot load its eBPF programs on kernels built with CONFIG_DEBUG_INFO_BTF_INLINE

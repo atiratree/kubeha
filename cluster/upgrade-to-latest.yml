@@ -7,6 +7,7 @@
   serial: 1
   vars_files:
     - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
   vars:
     kubeadm_upgrade_sub_cmd_force_options: "{% if force_upgrade_downgrade %}--ignore-preflight-errors=all{% else %}{% endif %}"
     kubeadm_upgrade_sub_cmd_force_options_master1: "{% if force_upgrade_downgrade %}--force{% else %}{% endif %}"

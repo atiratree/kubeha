@@ -1,6 +1,10 @@
 ---
-# Variables of all clusters. The variables that differ between the basic and the advanced cluster are in profiles/<name>.yaml,
-# selected with make <target> PROFILE=<name> (default: basic) or ansible-playbook -e @profiles/<name>.yaml.
+# Variables of all clusters. The variables that differ between the basic and the advanced cluster are in profiles/<name>.yaml.
+
+# profile of the cluster: basic (Flannel and kube-proxy) or advanced (Cilium, docs/scaleup-multicluster). Every playbook
+# loads profiles/<profile>.yaml after this file, its variables take precedence. Use the same profile for every playbook
+# of a cluster. For a single run: make <target> PROFILE=<name> or ansible-playbook -e profile=<name>.
+profile: advanced
 
 # Kubernetes minor version used when installing the cluster.
 # Available versions can be listed with: dnf repoquery 'kubernetes1.*-kubeadm'

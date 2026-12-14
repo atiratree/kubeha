@@ -9,6 +9,7 @@
   hosts: masters
   vars_files:
     - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
   tasks:
     - name: Kubeadm certs check-expiration (before renewal)
       ansible.builtin.command:
@@ -37,6 +38,7 @@
   hosts: masters:workers
   vars_files:
     - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
   vars:
     node_name: "{{ inventory_hostname }}.kubeha.knet"
     kubelet_pki_dir: "/var/lib/kubelet/pki"
@@ -121,6 +123,7 @@
   serial: 1 # restart control-plane components one node at a time to keep etcd quorum and apiserver availability
   vars_files:
     - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
   tasks:
   # static pods are managed by the local kubelet, so they are restarted by temporarily removing their manifests
     - name: Restart the control-plane pods
@@ -147,6 +150,7 @@
   hosts: masters
   vars_files:
     - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
   tasks:
     - name: Wait for apiserver to become ready
       ansible.builtin.uri:
@@ -175,6 +179,7 @@
   hosts: masters:workers
   vars_files:
     - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
   vars:
     node_name: "{{ inventory_hostname }}.kubeha.knet"
   tasks:

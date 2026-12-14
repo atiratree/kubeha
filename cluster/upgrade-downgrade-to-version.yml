@@ -7,6 +7,7 @@
   serial: 1
   vars_files:
     - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
   vars:
     k8s_version_major_minor: "{{ k8s_upgrade_version | regex_search('^[0-9]\\.[0-9]+')}}"
     kubeadm_upgrade_sub_cmd_force_options: "{% if force_upgrade_downgrade %}--ignore-preflight-errors=all{% else %}{% endif %}"

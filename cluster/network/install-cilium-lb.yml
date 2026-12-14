@@ -8,6 +8,7 @@
   hosts: masters[0]
   vars_files:
     - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
   vars:
     cilium_lb_dir: /root/kubeha-gitops/cilium-lb
   environment:

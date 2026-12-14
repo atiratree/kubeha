@@ -4,8 +4,8 @@
 #   make install-cluster ANSIBLE_ARGS="-v"
 # Environment variables can be passed on the command line, e.g.:
 #   make install-cluster ANSIBLE_HOST_KEY_CHECKING=False
-# A profile (profiles/<name>.yaml, passed as extra variables) has the variables that differ between the clusters,
-# vars.yaml the variables of all clusters: basic (default, Flannel) or advanced (Cilium), e.g.:
+# The profile of the cluster (profiles/<name>.yaml, the variables that differ between the clusters) is set by
+# profile in vars.yaml. PROFILE selects another one for a single run (passed as -e profile=<name>), e.g.:
 #   make install-cluster PROFILE=advanced
 # Use the same profile for every target of a cluster.
 
@@ -13,16 +13,14 @@ ANSIBLE_PLAYBOOK ?= ansible-playbook
 ANSIBLE_ARGS ?=
 # VMs for update-hosts (host pattern from the hosts file)
 VMS ?= dns:masters:workers
-# profile of the cluster (profiles/<name>.yaml)
-PROFILE ?= basic
+# profile for a single run (profiles/<name>.yaml), empty for the profile in vars.yaml
+PROFILE ?=
 
 ifneq ($(PROFILE),)
-PROFILE_FILE := profiles/$(PROFILE).yaml
-ifeq ($(wildcard $(PROFILE_FILE)),)
-$(error PROFILE=$(PROFILE): $(PROFILE_FILE) does not exist)
+ifeq ($(wildcard profiles/$(PROFILE).yaml),)
+$(error PROFILE=$(PROFILE): profiles/$(PROFILE).yaml does not exist)
 endif
-# the profile comes first, so that extra variables in ANSIBLE_ARGS (-e name=value) take precedence over it
-override ANSIBLE_ARGS := -e @$(PROFILE_FILE) $(ANSIBLE_ARGS)
+override ANSIBLE_ARGS := -e profile=$(PROFILE) $(ANSIBLE_ARGS)
 endif
 
 .DEFAULT_GOAL := help
@@ -93,7 +91,7 @@ install-flannel: ## Install/upgrade the flannel pod network
 	$(ANSIBLE_PLAYBOOK) cluster/network/install-flannel.yml $(ANSIBLE_ARGS)
 
 .PHONY: install-cilium
-install-cilium: ## Install/upgrade the Cilium pod network (cni_plugin: cilium, e.g. PROFILE=advanced)
+install-cilium: ## Install/upgrade the Cilium pod network (profile: advanced)
 	$(ANSIBLE_PLAYBOOK) cluster/network/install-cilium.yml $(ANSIBLE_ARGS)
 
 .PHONY: install-cilium-lb
@@ -101,7 +99,7 @@ install-cilium-lb: ## Apply the LoadBalancer address pool and ARP announcements 
 	$(ANSIBLE_PLAYBOOK) cluster/network/install-cilium-lb.yml $(ANSIBLE_ARGS)
 
 .PHONY: verify-cilium
-verify-cilium: ## Run the Cilium connectivity tests (cni_plugin: cilium, e.g. PROFILE=advanced)
+verify-cilium: ## Run the Cilium connectivity tests (profile: advanced)
 	$(ANSIBLE_PLAYBOOK) cluster/network/verify-cilium.yml $(ANSIBLE_ARGS)
 
 .PHONY: verify-pod-network

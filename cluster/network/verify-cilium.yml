@@ -6,13 +6,14 @@
   hosts: masters[0]
   vars_files:
     - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
   tasks:
     - name: Check that the pod network plugin is Cilium
       ansible.builtin.assert:
         that: cni_plugin == 'cilium'
-        fail_msg: "cni_plugin is {{ cni_plugin }}, the Cilium tests need cni_plugin: cilium (e.g. make verify-cilium PROFILE=advanced)"
+        fail_msg: "cni_plugin is {{ cni_plugin }}, the Cilium tests need cni_plugin: cilium (profile: advanced in vars.yaml)"
         quiet: true
     - name: Run the tests
       block:

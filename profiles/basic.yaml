@@ -1,6 +1,6 @@
 ---
-# Variables of the basic cluster (Flannel and kube-proxy), the default profile: make <target> (PROFILE=basic)
-# or ansible-playbook -e @profiles/basic.yaml. vars.yaml has the variables of all clusters.
+# Variables of the basic cluster (Flannel and kube-proxy), selected with profile: basic in vars.yaml (the default).
+# vars.yaml has the variables of all clusters, the variables of this file take precedence.
 
 # service IP range (kubeadm default), at most a /12, must not overlap with the pod network or the libvirt network of the nodes
 service_cidr: "10.96.0.0/12"

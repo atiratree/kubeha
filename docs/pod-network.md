@@ -1,9 +1,9 @@
 # Pod Network
 
-Pods get their IP addresses and cross-node connectivity from a CNI plugin selected by `cni_plugin` in the profile of the cluster ([profiles/basic.yaml](../profiles/basic.yaml), the default, or [profiles/advanced.yaml](../profiles/advanced.yaml) with `PROFILE=advanced`), installed at the end of [cluster/install.yml](../cluster/install.yml):
+Pods get their IP addresses and cross-node connectivity from a CNI plugin selected by `cni_plugin` in the profile of the cluster (`profile` in [vars.yaml](../vars.yaml): [profiles/basic.yaml](../profiles/basic.yaml) or [profiles/advanced.yaml](../profiles/advanced.yaml)), the default, or [profiles/advanced.yaml](../profiles/advanced.yaml) with `PROFILE=advanced`), installed at the end of [cluster/install.yml](../cluster/install.yml):
 
 - `flannel` (default): [Flannel](https://github.com/flannel-io/flannel) with kube-proxy, see below.
-- `cilium`: [Cilium](https://cilium.io) with the kube-proxy replacement, see [Cilium](#cilium). `profiles/advanced.yaml` selects it (`make <target> PROFILE=advanced`).
+- `cilium`: [Cilium](https://cilium.io) with the kube-proxy replacement, see [Cilium](#cilium). `profiles/advanced.yaml` selects it (`profile: advanced` in `vars.yaml`).
 
 The plugin cannot be changed in a running cluster, the install playbooks stop when the cluster runs the other plugin. To change it, reinstall the cluster.
 
@@ -32,7 +32,7 @@ The pod network range cannot be changed in an existing cluster. To change it, re
 
 [cluster/network/install-cilium.yml](../cluster/network/install-cilium.yml) installs Cilium with Helm (chart `oci://quay.io/cilium/charts/cilium`, the Fedora `helm` package on the first master)
 with the values of [cluster/network/templates/cilium-values.yaml.j2](../cluster/network/templates/cilium-values.yaml.j2).
-Its variables (`cilium_*`) are only in [profiles/advanced.yaml](../profiles/advanced.yaml): use `PROFILE=advanced`, `make validate` fails when `cni_plugin` is `cilium` without them.
+Its variables (`cilium_*`) are only in [profiles/advanced.yaml](../profiles/advanced.yaml) (`profile: advanced` in `vars.yaml`), `make validate` fails when `cni_plugin` is `cilium` without them.
 
 - **kube-proxy replacement**: Cilium handles services, NodePorts, externalIPs and hostPorts with eBPF. kubeadm does not install kube-proxy (`proxy.disabled` in the kubeadm configuration, also kept by `kubeadm upgrade`).
   The agents connect to the API server through the keepalived VIP and the haproxy port, because without kube-proxy they cannot use the service address of the API server.

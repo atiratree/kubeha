@@ -3,6 +3,7 @@
   hosts: masters[0]
   vars_files:
     - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
   tasks:
     # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/high-availability/#steps-for-the-first-control-plane-node
     # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/create-cluster-kubeadm/

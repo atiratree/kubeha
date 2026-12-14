@@ -6,6 +6,7 @@
   hosts: masters[0]
   vars_files:
     - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
   vars:
     # recommended chart location of the Cilium documentation (signed with cosign)
     cilium_chart: oci://quay.io/cilium/charts/cilium
@@ -89,6 +90,7 @@
   serial: 1
   vars_files:
     - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
   tasks:
     - name: Restart CRI-O
       ansible.builtin.systemd:
@@ -105,6 +107,7 @@
   hosts: masters[0]
   vars_files:
     - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
   tasks:

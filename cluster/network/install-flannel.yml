@@ -8,6 +8,7 @@
   hosts: masters[0]
   vars_files:
     - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
   vars:
     flannel_manifest: "/root/kube-flannel-{{ flannel_release }}.yml"
   environment:
@@ -27,7 +28,7 @@
           ansible.builtin.assert:
             that: cilium_daemonset.stdout | length == 0
             fail_msg: >-
-              The cluster runs Cilium, but cni_plugin is flannel. Use the profile of the cluster (e.g. PROFILE=advanced),
+              The cluster runs Cilium, but cni_plugin is flannel. Use the profile of the cluster (profile in vars.yaml, e.g. advanced),
               changing the pod network plugin needs a reinstallation of the cluster.
             quiet: true
         # github redirects /releases/latest to /releases/tag/<version>

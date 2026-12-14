@@ -41,6 +41,7 @@
   serial: 1
   vars_files:
     - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
   tasks:
     - name: Join the control-plane node
       ansible.builtin.include_tasks: kubeadm-join-node.yml
@@ -48,6 +49,7 @@
   hosts: workers
   vars_files:
     - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
   tasks:
     - name: Join the worker node
       ansible.builtin.include_tasks: kubeadm-join-node.yml
