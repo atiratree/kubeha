@@ -51,6 +51,8 @@ With Cilium and `cilium_l2_announcements: true` (default), `LoadBalancer` servic
 
 - The address pool (`CiliumLoadBalancerIPPool`, `192.168.150.3-192.168.150.9`) and the announcement policy (`CiliumL2AnnouncementPolicy`, workers, interfaces `^en.*`) are in [gitops/platform/cilium-lb](../gitops/platform/cilium-lb), the pool in the overlay of the cluster (`overlays/<cluster_name>`). `make validate` checks that the pool is in the libvirt network, outside of its DHCP range and not an address of a host or the API server VIP.
 - [cluster/network/install-cilium-lb.yml](../cluster/network/install-cilium-lb.yml) applies them with `kubectl apply -k` (`make install-cilium-lb`, also part of the installation). Objects removed from the files are not deleted.
+- Address plan of the libvirt network: `.1` libvirt host, `.2` API server VIP, `.3-.9` LoadBalancer pool, `.10-.19` infrastructure VMs with a fixed address (DHCP reservation, e.g. the VPN gateway to AWS of the advanced plan), `.20-.254` DHCP range of the VMs ([base/kubeha-network.xml](../base/kubeha-network.xml)).
+  The pool must stay outside the DHCP range, otherwise a new VM could get an address that a worker announces. When 7 addresses are not enough, shrink the DHCP range and add a block at its end (e.g. `.200-.254`) to the pool, so that `.10-.19` stays free.
 - A service gets the next free address, or a fixed one with the annotation `lbipam.cilium.io/ips`.
 - For each service one worker holds a lease (`cilium-l2announce-<namespace>-<service>` in `kube-system`) and answers ARP requests. Another worker takes over 10 to 20 s after it fails.
   `externalTrafficPolicy: Local` is not supported with L2 announcements.

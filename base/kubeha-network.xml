@@ -3,6 +3,8 @@
     <forward mode="nat"/>
     <bridge name="kubeha" stp="on" delay="0"/>
     <ip address="192.168.150.1" netmask="255.255.255.0">
+        <!-- address plan: .1 libvirt host, .2 API server VIP, .3-.9 LoadBalancer services (gitops/platform/cilium-lb),
+             .10-.19 infrastructure VMs with a fixed address, .20-.254 DHCP range of the VMs (docs/pod-network.md) -->
         <dhcp>
             <range start="192.168.150.20" end="192.168.150.254"/>
         </dhcp>
