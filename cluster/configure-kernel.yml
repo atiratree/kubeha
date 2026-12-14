@@ -1,5 +1,5 @@
 ---
-# Kernel of the master and worker nodes (node_kernel_version in vars.yaml). Empty: the latest kernel of the system,
+# Kernel of the master and worker nodes (node_kernel_version in the profiles, profiles/<name>.yaml). Empty: the latest kernel of the system,
 # new kernels become the default boot entry. A version (e.g. 7.3.8-300.fc45) is installed from the Fedora release in its
 # name next to the kernels of the system and booted by default (after the reboot of the playbook), newer kernels from
 # system updates do not become the default. The booted kernel is never removed by dnf (installonly_limit).

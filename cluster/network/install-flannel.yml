@@ -44,7 +44,7 @@
         - name: Set flannel release
           ansible.builtin.set_fact:
             flannel_release: "{{ flannel_latest.location | basename if flannel_version == 'latest' else flannel_version }}"
-        - name: Download flannel manifest ({{ flannel_release | default(flannel_version) }})
+        - name: Download flannel manifest ({{ flannel_release | default(flannel_version | default('')) }})
           ansible.builtin.get_url:
             url: "https://github.com/flannel-io/flannel/releases/download/{{ flannel_release }}/kube-flannel.yml"
             dest: "{{ flannel_manifest }}"
@@ -55,7 +55,7 @@
             path: "{{ flannel_manifest }}"
             regexp: '"Network": "[^"]*"'
             replace: '"Network": "{{ pod_network_cidr }}"'
-        - name: Set flannel backend to {{ flannel_backend }}
+        - name: Set flannel backend to {{ flannel_backend | default('') }}
           ansible.builtin.replace:
             path: "{{ flannel_manifest }}"
             regexp: '"Type": "[^"]*"'

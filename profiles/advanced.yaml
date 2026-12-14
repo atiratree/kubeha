@@ -1,12 +1,30 @@
 ---
-# Overrides of vars.yaml for the advanced cluster (docs/scaleup-multicluster), used with make <target> PROFILE=advanced
-# or ansible-playbook -e @profiles/advanced.yaml. Extra variables take precedence over vars.yaml.
+# Variables of the advanced cluster (docs/scaleup-multicluster), the same variables as profiles/basic.yaml with Cilium
+# instead of Flannel: make <target> PROFILE=advanced or ansible-playbook -e @profiles/advanced.yaml.
+# vars.yaml has the variables of all clusters.
 
-# Cilium with kube-proxy replacement instead of Flannel and kube-proxy
-cni_plugin: cilium
+# kernel of the master and worker nodes (cluster/configure-kernel.yml), see profiles/basic.yaml.
 # Cilium (up to at least 1.20.5) cannot load its eBPF programs on kernels built with CONFIG_DEBUG_INFO_BTF_INLINE
 # (Linux 7.4, Fedora rawhide): "load BTF for kmod vmlinux.inline: invalid module name". Pinned to a Fedora 45 kernel
 # until a Cilium release contains the fix. https://github.com/cilium/ebpf/issues/2152
 node_kernel_version: "7.3.8-300.fc45"
-# a /16 is enough for the services of the cluster and leaves room in the address plan for more clusters
+# service IP range, must not overlap with the pod network or the libvirt network of the nodes.
+# A /16 is enough for the services of the cluster and leaves room in the address plan for more clusters
 service_cidr: "10.96.0.0/16"
+
+# CNI plugin installed by cluster/install.yml: Cilium with kube-proxy replacement instead of Flannel and kube-proxy,
+# see docs/pod-network.md
+cni_plugin: cilium
+# Cilium chart version, e.g. "1.20.5" (https://github.com/cilium/cilium/releases), or "latest". Pinned, because Cilium is
+# the dataplane of the whole cluster and new minor versions come with upgrade notes. make upgrade-cluster applies it.
+cilium_version: "1.20.5"
+# Cilium CLI (cilium status, cilium connectivity test), "latest" or a release, e.g. "v0.20.3" (https://github.com/cilium/cilium-cli/releases)
+cilium_cli_version: "latest"
+# 1-255, unique among clusters connected with Cilium Cluster Mesh (only used by Cluster Mesh)
+cilium_cluster_id: 1
+# address or name of the API server for the Cilium agents, which start before the service address of the API server
+# works (kube-proxy replacement): the API server VIP of the [api] group, in the API server certificate
+cilium_k8s_service_host: "{{ hostvars[groups['api'][0]]['ansible_host'] }}"
+# addresses of LoadBalancer services from the pool in gitops/platform/cilium-lb, announced with ARP in the node network.
+# false where load balancers of the infrastructure provide the addresses (e.g. AWS)
+cilium_l2_announcements: true

@@ -4,7 +4,8 @@
 #   make install-cluster ANSIBLE_ARGS="-v"
 # Environment variables can be passed on the command line, e.g.:
 #   make install-cluster ANSIBLE_HOST_KEY_CHECKING=False
-# A profile overrides variables of vars.yaml with profiles/<name>.yaml (passed as extra variables), e.g.:
+# A profile (profiles/<name>.yaml, passed as extra variables) has the variables that differ between the clusters,
+# vars.yaml the variables of all clusters: basic (default, Flannel) or advanced (Cilium), e.g.:
 #   make install-cluster PROFILE=advanced
 # Use the same profile for every target of a cluster.
 
@@ -12,15 +13,16 @@ ANSIBLE_PLAYBOOK ?= ansible-playbook
 ANSIBLE_ARGS ?=
 # VMs for update-hosts (host pattern from the hosts file)
 VMS ?= dns:masters:workers
-# profile with overrides of vars.yaml (profiles/<name>.yaml), empty for none
-PROFILE ?=
+# profile of the cluster (profiles/<name>.yaml)
+PROFILE ?= basic
 
 ifneq ($(PROFILE),)
 PROFILE_FILE := profiles/$(PROFILE).yaml
 ifeq ($(wildcard $(PROFILE_FILE)),)
 $(error PROFILE=$(PROFILE): $(PROFILE_FILE) does not exist)
 endif
-override ANSIBLE_ARGS += -e @$(PROFILE_FILE)
+# the profile comes first, so that extra variables in ANSIBLE_ARGS (-e name=value) take precedence over it
+override ANSIBLE_ARGS := -e @$(PROFILE_FILE) $(ANSIBLE_ARGS)
 endif
 
 .DEFAULT_GOAL := help

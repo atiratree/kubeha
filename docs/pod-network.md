@@ -1,6 +1,6 @@
 # Pod Network
 
-Pods get their IP addresses and cross-node connectivity from a CNI plugin selected by `cni_plugin` in [vars.yaml](../vars.yaml), installed at the end of [cluster/install.yml](../cluster/install.yml):
+Pods get their IP addresses and cross-node connectivity from a CNI plugin selected by `cni_plugin` in the profile of the cluster ([profiles/basic.yaml](../profiles/basic.yaml), the default, or [profiles/advanced.yaml](../profiles/advanced.yaml) with `PROFILE=advanced`), installed at the end of [cluster/install.yml](../cluster/install.yml):
 
 - `flannel` (default): [Flannel](https://github.com/flannel-io/flannel) with kube-proxy, see below.
 - `cilium`: [Cilium](https://cilium.io) with the kube-proxy replacement, see [Cilium](#cilium). `profiles/advanced.yaml` selects it (`make <target> PROFILE=advanced`).
@@ -10,7 +10,7 @@ The plugin cannot be changed in a running cluster, the install playbooks stop wh
 The Flannel installation ([cluster/network/install-flannel.yml](../cluster/network/install-flannel.yml)):
 
 - `pod_network_cidr` (default `10.244.0.0/16`) is passed to `kubeadm init --pod-network-cidr` and to the Flannel config. Each node gets its own `/24` from this range.
-  It must not overlap with the service range (`service_cidr`, default `10.96.0.0/12`) or the libvirt network of the nodes (`192.168.150.0/24`, [base/kubeha-network.xml](../base/kubeha-network.xml)). `make validate` checks it.
+  It must not overlap with the service range (`service_cidr`, `10.96.0.0/12` in the basic profile, `10.96.0.0/16` in the advanced one) or the libvirt network of the nodes (`192.168.150.0/24`, [base/kubeha-network.xml](../base/kubeha-network.xml)). `make validate` checks it.
 - `flannel_version`: `latest` (default) installs the newest [Flannel release](https://github.com/flannel-io/flannel/releases) at install time, a specific release (e.g. `v0.28.11`) can be set to pin it.
 - Flannel uses the node IP (`status.hostIP`, set as `FLANNELD_IFACE`) for the traffic between the nodes.
   Otherwise, it can pick the keepalived VIP on a master node and the other nodes would route the pod CIDR of that node via the VIP, which breaks when the VIP moves to another master node.
@@ -31,7 +31,8 @@ The pod network range cannot be changed in an existing cluster. To change it, re
 ## Cilium
 
 [cluster/network/install-cilium.yml](../cluster/network/install-cilium.yml) installs Cilium with Helm (chart `oci://quay.io/cilium/charts/cilium`, the Fedora `helm` package on the first master)
-with the values of [cluster/network/templates/cilium-values.yaml.j2](../cluster/network/templates/cilium-values.yaml.j2):
+with the values of [cluster/network/templates/cilium-values.yaml.j2](../cluster/network/templates/cilium-values.yaml.j2).
+Its variables (`cilium_*`) are only in [profiles/advanced.yaml](../profiles/advanced.yaml): use `PROFILE=advanced`, `make validate` fails when `cni_plugin` is `cilium` without them.
 
 - **kube-proxy replacement**: Cilium handles services, NodePorts, externalIPs and hostPorts with eBPF. kubeadm does not install kube-proxy (`proxy.disabled` in the kubeadm configuration, also kept by `kubeadm upgrade`).
   The agents connect to the API server through the keepalived VIP and the haproxy port, because without kube-proxy they cannot use the service address of the API server.

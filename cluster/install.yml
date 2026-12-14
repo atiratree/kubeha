@@ -10,7 +10,7 @@
   import_playbook: kubeadm/kubeadm-init.yml
 - name: Join the other control-plane nodes and the workers
   import_playbook: kubeadm/kubeadm-join-nodes.yml
-# pod network, picked according to cni_plugin variable in ../vars.yaml
+# pod network, picked according to the cni_plugin variable of the profile (../profiles/<name>.yaml)
 - name: Install the pod network (Flannel)
   import_playbook: network/install-flannel.yml
 - name: Install the pod network (Cilium)

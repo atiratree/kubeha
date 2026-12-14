@@ -1,4 +1,7 @@
 ---
+# Variables of all clusters. The variables that differ between the basic and the advanced cluster are in profiles/<name>.yaml,
+# selected with make <target> PROFILE=<name> (default: basic) or ansible-playbook -e @profiles/<name>.yaml.
+
 # Kubernetes minor version used when installing the cluster.
 # Available versions can be listed with: dnf repoquery 'kubernetes1.*-kubeadm'
 # https://packages.fedoraproject.org/search?query=kubernetes1
@@ -31,11 +34,6 @@ cluster_name: on-prem-a
 topology_region: on-prem
 topology_zone: "{{ cluster_name }}"
 
-# kernel of the master and worker nodes (cluster/configure-kernel.yml): empty for the latest kernel of the system,
-# or a Fedora kernel version (version-release.fcNN, e.g. 7.3.8-300.fc45) from the fedora/updates repositories of that release
-# Available versions: dnf --releasever=45 --repo=fedora --repo=updates list --showduplicates kernel-core
-node_kernel_version: ""
-
 # kernel parameter minimums of the master and worker nodes: only raised when the current value is lower
 # (same values as Kubespray, aligned with the OpenShift Node Tuning Operator and kops)
 sysctl_minimum_values:
@@ -61,28 +59,9 @@ node_port_range: "30000-32767"
 # pod network (CNI plugin)
 # pod IP range, must not overlap with the service range (service_cidr) or the libvirt network of the nodes (base/kubeha-network.xml)
 pod_network_cidr: "10.244.0.0/16"
-# service IP range (kubeadm default), at most a /12, must not overlap with the pod network or the libvirt network of the nodes
-service_cidr: "10.96.0.0/12"
-# CNI plugin installed by cluster/install.yml: flannel or cilium (cilium also replaces kube-proxy), see docs/pod-network.md
-cni_plugin: flannel
-# "latest" or a specific release, e.g. "v0.28.11" (https://github.com/flannel-io/flannel/releases)
-flannel_version: "latest"
-# host-gw: routes pod traffic directly between nodes, faster, requires all nodes in the same L2 network (true for the kubeha network)
-# vxlan: overlay network, works on any network (e.g. when nodes are in different L2 networks)
-flannel_backend: host-gw
-# Cilium chart version, e.g. "1.20.5" (https://github.com/cilium/cilium/releases), or "latest". Pinned, because Cilium is
-# the dataplane of the whole cluster and new minor versions come with upgrade notes. make upgrade-cluster applies it.
-cilium_version: "1.20.5"
-# Cilium CLI (cilium status, cilium connectivity test), "latest" or a release, e.g. "v0.20.3" (https://github.com/cilium/cilium-cli/releases)
-cilium_cli_version: "latest"
-# 1-255, unique among clusters connected with Cilium Cluster Mesh (only used by Cluster Mesh)
-cilium_cluster_id: 1
-# address or name of the API server for the Cilium agents, which start before the service address of the API server
-# works (kube-proxy replacement): the API server VIP of the [api] group, in the API server certificate
-cilium_k8s_service_host: "{{ hostvars[groups['api'][0]]['ansible_host'] }}"
-# addresses of LoadBalancer services from the pool in gitops/platform/cilium-lb, announced with ARP in the node network.
-# false where load balancers of the infrastructure provide the addresses (e.g. AWS)
-cilium_l2_announcements: true
+
+# the CNI plugin (cni_plugin), its variables, the service range (service_cidr) and the kernel of the nodes
+# (node_kernel_version) are in the profiles: profiles/basic.yaml (Flannel) and profiles/advanced.yaml (Cilium)
 
 # lifecycle/renew-certificates.yml
 # recreate kubelet client certificates even when they are not expired

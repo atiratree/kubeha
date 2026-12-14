@@ -24,7 +24,7 @@ $\color{RedOrange}{Tested\ with\ Fedora\ 45\ guest\ VMs.}$
 6. Insert the VM names into the `hosts` file.
 7. Start all the VMs and fill in their generated IP addresses into the `hosts` file with `make update-hosts`
 8. Optionally regenerate ssh host keys in all the VMs: `make regenerate-host-keys`. Then remove the stale entries from `~/.ssh/known_hosts` (`ssh-keygen -R ${VM_IP}`) and run the next command with `ANSIBLE_HOST_KEY_CHECKING=False` (e.g. `make install-dns ANSIBLE_HOST_KEY_CHECKING=False`) to add the new host keys and avoid `Host key verification failed.`
-9. Inspect vars.yaml for any customization (e.g. `k8s_install_minor_version`) and check it together with the `hosts` file: `make validate`. The install and upgrade playbooks also run these checks first.
+9. Inspect vars.yaml (variables of all clusters, e.g. `k8s_install_minor_version`) and the profile of the cluster in `profiles/` (`basic`, the default, with Flannel or `advanced` with Cilium, selected with `PROFILE=<name>`) for any customization and check them together with the `hosts` file: `make validate`. The install and upgrade playbooks also run these checks first.
 10. Install the DNS servers: `make install-dns`
 11. Install the cluster: `make install-cluster`. This also installs the pod network (see [Pod Network](docs/pod-network.md)).
 12. Either add `dns` group IPs from the `./hosts` file as your DNS server, or add the following entry to your hosts file: `echo '192.168.150.2 api-kube.kubeha.knet' >> /etc/hosts`

@@ -42,6 +42,16 @@
         quiet: true
       loop: "{{ cluster_hosts }}"
     # variables
+    # the variables that differ between the clusters are only in the profiles (profiles/<name>.yaml)
+    - name: Check that the variables of a profile are defined
+      vars:
+        profile_vars_missing: "{{ ['cni_plugin', 'service_cidr', 'node_kernel_version'] | reject('in', query('ansible.builtin.varnames', '.+')) | sort }}"
+      ansible.builtin.assert:
+        that: profile_vars_missing | length == 0
+        fail_msg: >-
+          {{ profile_vars_missing | join(', ') }} not defined: use a profile (make <target> PROFILE=basic|advanced,
+          ansible-playbook -e @profiles/basic.yaml)
+        quiet: true
     - name: Check the allowed values
       ansible.builtin.assert:
         that: lookup('vars', item.key) in item.value
@@ -54,30 +64,71 @@
         allowed_values:
           selinux_state: [enforcing, permissive]
           cni_plugin: [flannel, cilium]
-          flannel_backend: [host-gw, vxlan, wireguard]
     - name: Check the boolean variables
       ansible.builtin.assert:
         that: lookup('vars', item) is boolean
         fail_msg: "{{ item }} must be true or false (not quoted), not {{ lookup('vars', item) }}"
         quiet: true
-      loop: [force_upgrade_downgrade, kcm_scheduler_with_ha_apiserver_connection, force_kubelet_client_cert_recreation, cilium_l2_announcements]
+      loop: [force_upgrade_downgrade, kcm_scheduler_with_ha_apiserver_connection, force_kubelet_client_cert_recreation]
     - name: Check the version formats
       ansible.builtin.assert:
         that:
           - k8s_install_minor_version is match('^1\.[0-9]+$')
           - k8s_upgrade_version is match('^1\.[0-9]+\.[0-9]+$')
-          - flannel_version == 'latest' or flannel_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
-          - cilium_version == 'latest' or cilium_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
-          - cilium_cli_version == 'latest' or cilium_cli_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
-        fail_msg: >-
-          k8s_install_minor_version must look like 1.37, k8s_upgrade_version like 1.37.3, flannel_version 'latest' or like v0.28.11,
-          cilium_version 'latest' or like 1.20.5 (chart version, without v), cilium_cli_version 'latest' or like v0.20.3
+        fail_msg: "k8s_install_minor_version must look like 1.37, k8s_upgrade_version like 1.37.3"
         quiet: true
-    - name: Check the Cilium cluster ID
-      ansible.builtin.assert:
-        that: cilium_cluster_id is integer and 1 <= cilium_cluster_id <= 255
-        fail_msg: "cilium_cluster_id must be a number from 1 to 255 (not quoted), not {{ cilium_cluster_id }}"
-        quiet: true
+    # the variables of Flannel are only in profiles/basic.yaml
+    - name: Check the Flannel variables
+      when: cni_plugin == 'flannel'
+      block:
+        - name: Check that the Flannel variables are defined
+          vars:
+            flannel_vars_missing: "{{ ['flannel_backend', 'flannel_version'] | difference(query('ansible.builtin.varnames', '^flannel_')) | sort }}"
+          ansible.builtin.assert:
+            that: flannel_vars_missing | length == 0
+            fail_msg: >-
+              cni_plugin is flannel, but {{ flannel_vars_missing | join(', ') }} not defined:
+              use the basic profile (make <target> PROFILE=basic, ansible-playbook -e @profiles/basic.yaml)
+            quiet: true
+        - name: Check the Flannel version and backend
+          ansible.builtin.assert:
+            that:
+              - flannel_version == 'latest' or flannel_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+              - flannel_backend in ['host-gw', 'vxlan', 'wireguard']
+            fail_msg: "flannel_version must be 'latest' or like v0.28.11, flannel_backend one of host-gw, vxlan, wireguard"
+            quiet: true
+    # the variables of Cilium are only in profiles/advanced.yaml
+    - name: Check the Cilium variables
+      when: cni_plugin == 'cilium'
+      block:
+        - name: Check that the Cilium variables are defined
+          vars:
+            cilium_vars_missing: >-
+              {{ ['cilium_version', 'cilium_cli_version', 'cilium_cluster_id', 'cilium_k8s_service_host', 'cilium_l2_announcements']
+                 | difference(query('ansible.builtin.varnames', '^cilium_')) | sort }}
+          ansible.builtin.assert:
+            that: cilium_vars_missing | length == 0
+            fail_msg: >-
+              cni_plugin is cilium, but {{ cilium_vars_missing | join(', ') }} not defined:
+              use the advanced profile (make <target> PROFILE=advanced, ansible-playbook -e @profiles/advanced.yaml)
+            quiet: true
+        - name: Check the Cilium versions
+          ansible.builtin.assert:
+            that:
+              - cilium_version == 'latest' or cilium_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+              - cilium_cli_version == 'latest' or cilium_cli_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+            fail_msg: "cilium_version must be 'latest' or like 1.20.5 (chart version, without v), cilium_cli_version 'latest' or like v0.20.3"
+            quiet: true
+        - name: Check the Cilium cluster ID
+          ansible.builtin.assert:
+            that: cilium_cluster_id is integer and 1 <= cilium_cluster_id <= 255
+            fail_msg: "cilium_cluster_id must be a number from 1 to 255 (not quoted), not {{ cilium_cluster_id }}"
+            quiet: true
+        - name: Check that cilium_l2_announcements is a boolean
+          ansible.builtin.assert:
+            that: cilium_l2_announcements is boolean
+            fail_msg: "cilium_l2_announcements must be true or false (not quoted), not {{ cilium_l2_announcements }}"
+            quiet: true
     - name: Check the ports
       ansible.builtin.assert:
         that:

@@ -132,7 +132,7 @@
             path: "/etc/kubernetes/admin.conf"
             state: absent
           when: ansible_facts['hostname'] in groups.workers
-# upgrade the pod network plugin after all nodes are upgraded (flannel_version and cilium_version in ../vars.yaml,
+# upgrade the pod network plugin after all nodes are upgraded (flannel_version in ../profiles/basic.yaml, cilium_version in ../profiles/advanced.yaml,
 # "latest" upgrades to the newest release)
 - name: Upgrade the pod network (Flannel)
   import_playbook: network/install-flannel.yml
