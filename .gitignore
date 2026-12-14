@@ -5,3 +5,5 @@ hosts
 .idea
 .tmp/
 docs/scaleup-multicluster/
+# local profile of the make targets, see Makefile
+/profile

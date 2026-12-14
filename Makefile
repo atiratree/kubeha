@@ -5,24 +5,31 @@
 # Environment variables can be passed on the command line, e.g.:
 #   make install-cluster ANSIBLE_HOST_KEY_CHECKING=False
 # The profile of the cluster (profiles/<name>.yaml, the variables that differ between the clusters) is set by
-# profile in vars.yaml. PROFILE selects another one for a single run (passed as -e profile=<name>), e.g.:
-#   make install-cluster PROFILE=advanced
+# profile in vars.yaml. For the make targets it can be overridden (passed as -e profile=<name>):
+# - locally with the file profile (not in git), which contains only the name of the profile, e.g.:
+#     echo advanced > profile
+# - for a single run with PROFILE, which also takes precedence over the file profile, e.g.:
+#     make install-cluster PROFILE=advanced
+# ansible-playbook run directly always uses profile in vars.yaml (or -e profile=<name>).
 # Use the same profile for every target of a cluster.
 
 ANSIBLE_PLAYBOOK ?= ansible-playbook
 ANSIBLE_ARGS ?=
 # VMs for update-hosts (host pattern from the hosts file)
 VMS ?= dns:masters:workers
-# profile for a single run (profiles/<name>.yaml), empty for the profile in vars.yaml
-PROFILE ?=
+# local profile of the make targets: the content of the file profile (not in git), not validated
+LOCAL_PROFILE_FILE := profile
+LOCAL_PROFILE := $(if $(wildcard $(LOCAL_PROFILE_FILE)),$(strip $(file < $(LOCAL_PROFILE_FILE))))
+# profile for a single run (profiles/<name>.yaml), by default the local profile, empty for the profile in vars.yaml
+PROFILE ?= $(LOCAL_PROFILE)
 
 ifneq ($(PROFILE),)
 ifeq ($(wildcard profiles/$(PROFILE).yaml),)
-$(error PROFILE=$(PROFILE): profiles/$(PROFILE).yaml does not exist)
+$(error profile $(PROFILE) (PROFILE or the file profile): profiles/$(PROFILE).yaml does not exist)
 endif
 override ANSIBLE_ARGS := -e profile=$(PROFILE) $(ANSIBLE_ARGS)
 endif
-# active profile: PROFILE or profile in vars.yaml
+# active profile: PROFILE, the file profile or profile in vars.yaml
 ACTIVE_PROFILE := $(or $(PROFILE),$(shell sed -n 's/^profile:[[:space:]]*["'"'"']\{0,1\}\([a-zA-Z0-9_-]*\).*/\1/p' vars.yaml))
 
 .DEFAULT_GOAL := help
@@ -41,7 +48,7 @@ endef
 # usage: $(call require_profile,<profile>)
 define require_profile
 	@if [ "$(ACTIVE_PROFILE)" != "$(1)" ]; then \
-		echo "This target needs the $(1) profile, the active profile is $(ACTIVE_PROFILE) (profile in vars.yaml, or PROFILE=$(1))." >&2; \
+		echo "This target needs the $(1) profile, the active profile is $(ACTIVE_PROFILE) (PROFILE, the file profile or profile in vars.yaml)." >&2; \
 		exit 1; \
 	fi
 endef
@@ -170,7 +177,7 @@ lint: ## Lint the playbooks and YAML files with ansible-lint (install it first, 
 help: ## Show this help
 	@awk -v profile="$(ACTIVE_PROFILE)" 'BEGIN {FS = ":.*## *"; \
 			printf "Usage: make \033[36m<target>\033[0m [ANSIBLE_ARGS=...] [VMS=...] [PROFILE=...]\n"; \
-			printf "Active profile: \033[1m%s\033[0m (profile in vars.yaml, PROFILE for a single run).\n", profile; \
+			printf "Active profile: \033[1m%s\033[0m (precedence: PROFILE, the file profile, profile in vars.yaml).\n", profile; \
 			printf "Targets marked [basic] or [advanced] need that profile, the others work with every profile.\n"} \
 		/^[a-zA-Z0-9_-]+:.*##/ { desc = $$2; tag = ""; \
 			if (match(desc, /^\[[a-z]+\] /)) { tag = substr(desc, 2, RLENGTH - 3); desc = substr(desc, RLENGTH + 1) } \

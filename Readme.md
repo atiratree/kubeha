@@ -4,7 +4,7 @@ Simple opinionated high availability Kubernetes cluster deployed in libvirt.
 
 APIServer connections can be made highly available for kube-controller-manager and scheduler as well and can be toggled with the `kcm_scheduler_with_ha_apiserver_connection` variable in `vars.yaml` (WARNING: setting to true can cause problems with upgrades).
 
-Common commands are available as `make` targets, run `make help` to list them with the active profile (`profile` in `vars.yaml`, `PROFILE=<name>` for a single run). Targets marked `[basic]` or `[advanced]` only work with that profile and stop with another one, the others work with every profile. Extra ansible arguments can be passed with `ANSIBLE_ARGS`, e.g. `make install-cluster ANSIBLE_ARGS="-v"`.
+Common commands are available as `make` targets, run `make help` to list them with the active profile: `profile` in `vars.yaml`, overridden for the make targets by the file `profile` (not in git, only the name of the profile, e.g. `echo advanced > profile`) and for a single run by `PROFILE=<name>`. `ansible-playbook` run directly uses `profile` in `vars.yaml` (or `-e profile=<name>`). Targets marked `[basic]` or `[advanced]` only work with that profile and stop with another one, the others work with every profile. Extra ansible arguments can be passed with `ANSIBLE_ARGS`, e.g. `make install-cluster ANSIBLE_ARGS="-v"`.
 
 # Creating the Cluster
 
