@@ -44,6 +44,9 @@
 # CoreDNS is scheduled once the pod network is ready, spread its replicas over the nodes
 - name: Spread CoreDNS
   import_playbook: network/spread-coredns.yml
+# GitOps after the pod network, picked according to the gitops_enabled variable of the profile
+- name: Install Argo CD
+  import_playbook: gitops/install-argocd.yml
 - name: Delete the temporary kubeconfig of the lab host
   hosts: localhost
   gather_facts: false

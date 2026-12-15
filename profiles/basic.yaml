@@ -17,3 +17,5 @@ flannel_version: "latest"
 # host-gw: routes pod traffic directly between nodes, faster, requires all nodes in the same L2 network (true for the kubeha network)
 # vxlan: overlay network, works on any network (e.g. when nodes are in different L2 networks)
 flannel_backend: host-gw
+# GitOps with Argo CD (cluster/gitops/install-argocd.yml, needs cni_plugin: cilium), see docs/gitops.md
+gitops_enabled: false

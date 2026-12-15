@@ -1,7 +1,8 @@
 ---
 # Addresses of LoadBalancer services with Cilium (LB IPAM and L2 announcements), see docs/pod-network.md.
-# Applies gitops/platform/cilium-lb/overlays/<cluster_name> with kubectl (kustomize), with cilium_l2_announcements. The objects are meant to be applied
-# by Argo CD from Git later, which then takes them over. Objects removed from the files are not deleted here.
+# Applies gitops/platform/cilium-lb/overlays/<cluster_name> with kubectl (kustomize), with cilium_l2_announcements, so that
+# the addresses work before Argo CD runs. With gitops_enabled Argo CD then takes the objects over (gitops/clusters/<cluster_name>,
+# docs/gitops.md) and also deletes objects removed from the files, this playbook does not.
 # https://docs.cilium.io/en/stable/network/lb-ipam/
 # https://docs.cilium.io/en/stable/network/l2-announcements/
 # kubectl runs on the lab host with auth/kubeconfig (during cluster/install.yml its temporary copy) and applies the files

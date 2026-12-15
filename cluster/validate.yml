@@ -52,7 +52,8 @@
     # the variables that differ between the clusters are only in the profiles (profiles/<name>.yaml)
     - name: Check that the variables of a profile are defined
       vars:
-        profile_vars_missing: "{{ ['cni_plugin', 'service_cidr', 'node_kernel_version'] | reject('in', query('ansible.builtin.varnames', '.+')) | sort }}"
+        profile_vars_missing: >-
+          {{ ['cni_plugin', 'service_cidr', 'node_kernel_version', 'gitops_enabled'] | reject('in', query('ansible.builtin.varnames', '.+')) | sort }}
       ansible.builtin.assert:
         that: profile_vars_missing | length == 0
         fail_msg: >-
@@ -168,6 +169,104 @@
           - sysctl_minimum_values.values() | map('type_debug') | unique == ['int']
         fail_msg: "sysctl_minimum_values must map kernel parameters to numbers"
         quiet: true
+    - name: Check that gitops_enabled is a boolean
+      ansible.builtin.assert:
+        that: gitops_enabled is boolean
+        fail_msg: "gitops_enabled must be true or false (not quoted), not {{ gitops_enabled }}"
+        quiet: true
+    # Argo CD (cluster/gitops/install-argocd.yml), its variables are only in profiles/advanced.yaml
+    - name: Check the GitOps variables
+      when: gitops_enabled is sameas true
+      block:
+        - name: Check that the GitOps variables are defined
+          vars:
+            gitops_vars_missing: >-
+              {{ ['argocd_chart_version', 'gitops_repo_url', 'gitops_revision', 'workloads_repo_url', 'workloads_revision']
+                 | reject('in', query('ansible.builtin.varnames', '.+')) | sort }}
+          ansible.builtin.assert:
+            that: gitops_vars_missing | length == 0
+            fail_msg: >-
+              gitops_enabled is true, but {{ gitops_vars_missing | join(', ') }} not defined:
+              use the advanced profile (profile: advanced in vars.yaml, make <target> PROFILE=advanced)
+            quiet: true
+        - name: Check that GitOps runs with Cilium
+          ansible.builtin.assert:
+            that: cni_plugin == 'cilium'
+            fail_msg: "gitops_enabled needs cni_plugin: cilium, the platform content in gitops/ uses Cilium objects"
+            quiet: true
+        - name: Check the GitOps variables
+          ansible.builtin.assert:
+            that:
+              - argocd_chart_version == 'latest' or argocd_chart_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+              - gitops_repo_url is match('^(https://|git@)')
+              - gitops_revision is string and gitops_revision | length > 0
+              - workloads_repo_url == '' or workloads_repo_url is match('^https://[^/]+/[^/]+/[^/]+$')
+              - workloads_revision is string and workloads_revision | length > 0
+            fail_msg: >-
+              argocd_chart_version must be 'latest' or like 10.20.12, gitops_repo_url an https:// or git@ URL,
+              workloads_repo_url empty or an https:// URL of a repository (the token authenticates over HTTPS), the revisions not empty
+            quiet: true
+        - name: Check that the cluster has a directory in gitops/clusters
+          ansible.builtin.assert:
+            that: (playbook_dir ~ '/../gitops/clusters/' ~ cluster_name ~ '/kustomization.yaml') is file
+            fail_msg: "gitops_enabled needs gitops/clusters/{{ cluster_name }}/kustomization.yaml (the applications of the cluster)"
+            quiet: true
+        # a private workloads repository needs the token (Argo CD would only report the error after the installation)
+        - name: Check whether the workloads repository can be read without a token  # noqa: command-instead-of-module
+          ansible.builtin.command:
+            cmd: "git ls-remote --heads {{ workloads_repo_url }}"
+          environment:
+            GIT_TERMINAL_PROMPT: "0"
+          register: workloads_repo_anonymous
+          changed_when: false
+          failed_when: false
+          check_mode: false
+          when: workloads_repo_url | length > 0 and not (playbook_dir ~ '/../auth/workloads-repo-token') is file
+        - name: Check that a private workloads repository has a token
+          ansible.builtin.assert:
+            that: workloads_repo_anonymous is skipped or workloads_repo_anonymous.rc == 0
+            fail_msg: >-
+              {{ workloads_repo_url }} cannot be read without credentials: put a fine-grained access token (read-only
+              contents of the repository) into auth/workloads-repo-token, see docs/gitops.md
+            quiet: true
+        # Ansible runs from the working copy, Argo CD reads gitops/ from the remote: both must be the same
+        # git ls-remote has no module (ansible.builtin.git clones or updates a repository)
+        - name: Read the commit of gitops_revision on the remote  # noqa: command-instead-of-module
+          ansible.builtin.command:
+            cmd: "git ls-remote {{ gitops_repo_url }} {{ gitops_revision }} refs/heads/{{ gitops_revision }} refs/tags/{{ gitops_revision }}"
+            chdir: "{{ playbook_dir }}/.."
+          register: gitops_remote
+          changed_when: false
+          check_mode: false
+        - name: Check that gitops_revision exists on the remote
+          ansible.builtin.assert:
+            that: gitops_remote.stdout | length > 0 or gitops_revision is match('^[0-9a-f]{40}$')
+            fail_msg: "{{ gitops_revision }} does not exist in {{ gitops_repo_url }}: push it (Argo CD reads from the remote) or set gitops_revision"
+            quiet: true
+        - name: Compare gitops/ of the working copy with the remote
+          vars:
+            gitops_commit: "{{ (gitops_remote.stdout_lines | first).split() | first if gitops_remote.stdout | length > 0 else gitops_revision }}"
+          ansible.builtin.shell:
+            cmd: |
+              set -e
+              if ! git cat-file -e "{{ gitops_commit }}^{commit}" 2>/dev/null; then
+                echo "commit {{ gitops_commit }} of {{ gitops_revision }} is not in the working copy, run git fetch"; exit 1
+              fi
+              changes=$(git diff --name-only "{{ gitops_commit }}" -- gitops/; git ls-files --others --exclude-standard -- gitops/)
+              if [ -n "$changes" ]; then
+                echo "gitops/ differs from {{ gitops_revision }} on the remote ({{ gitops_commit }}), commit and push or set gitops_revision:"
+                echo "$changes"; exit 1
+              fi
+            chdir: "{{ playbook_dir }}/.."
+          register: gitops_compare
+          changed_when: false
+          failed_when: false
+          check_mode: false
+        - name: Check that gitops/ of the working copy is the same as on the remote
+          ansible.builtin.assert:
+            that: gitops_compare.rc == 0
+            fail_msg: "{{ gitops_compare.stdout_lines + gitops_compare.stderr_lines }}"
+            quiet: true
     - name: Check the pinned kernel version
       ansible.builtin.assert:
         that: node_kernel_version is string and node_kernel_version is match('^([^-\s]+-[^-\s]+\.fc[0-9]+)?$')

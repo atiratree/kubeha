@@ -1,0 +1,114 @@
+---
+# GitOps with Argo CD (gitops_enabled), see docs/gitops.md
+# Ansible installs Argo CD with Helm and applies the bootstrap objects: the bootstrap project with the root application
+# (gitops/clusters/<cluster_name> of gitops_repo_url) and the credential of the workloads repository. Everything else
+# (projects, platform applications, the ApplicationSet of the workloads repository) comes from Git.
+# Argo CD does not manage Cilium or itself: a wrong change from Git could cut it off from the cluster.
+# Helm and kubectl run on the lab host with auth/kubeconfig (during cluster/install.yml its temporary copy), the values
+# and the objects are rendered in memory, no file is left on the lab host or the nodes.
+# https://argo-cd.readthedocs.io/en/stable/operator-manual/installation/
+- name: Install/upgrade Argo CD
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
+  vars:
+    argocd_chart: argo-cd
+    argocd_chart_repo: https://argoproj.github.io/argo-helm
+    # auth/kubeconfig, during cluster/install.yml its temporary copy (set there with set_fact, which takes precedence)
+    lab_kubeconfig: "{{ playbook_dir }}/../../auth/kubeconfig"
+    # token of a private workloads repository (not in git), see docs/gitops.md
+    workloads_repo_token_file: "{{ playbook_dir }}/../../auth/workloads-repo-token"
+    # copy of the generated password of the admin account (not in git), see docs/gitops.md
+    argocd_admin_password_file: "{{ playbook_dir }}/../../auth/argocd-admin-password"
+  environment:
+    KUBECONFIG: "{{ lab_kubeconfig }}"
+  tasks:
+    - name: Install Argo CD
+      when: gitops_enabled | default(false)
+      block:
+        # without a version Helm picks the newest release of the chart (pre-releases are skipped)
+        - name: Resolve the latest Argo CD chart version
+          ansible.builtin.command:
+            cmd: "helm show chart {{ argocd_chart }} --repo {{ argocd_chart_repo }}"
+          register: argocd_chart_latest
+          changed_when: false
+          check_mode: false
+          when: argocd_chart_version == 'latest'
+        - name: Set the Argo CD chart version
+          ansible.builtin.set_fact:
+            argocd_chart_resolved: >-
+              {{ argocd_chart_latest.stdout | regex_search('^version: *(\S+)$', '\1', multiline=True) | first
+              if argocd_chart_version == 'latest' else argocd_chart_version }}
+        - name: Install/upgrade Argo CD {{ argocd_chart_resolved | default(argocd_chart_version | default('')) }}
+          kubernetes.core.helm:
+            name: argocd
+            chart_ref: "{{ argocd_chart }}"
+            chart_repo_url: "{{ argocd_chart_repo }}"
+            chart_version: "{{ argocd_chart_resolved }}"
+            release_namespace: argocd
+            create_namespace: true
+            kubeconfig: "{{ lab_kubeconfig }}"
+            values: "{{ lookup('ansible.builtin.template', 'templates/argocd-values.yaml.j2') | from_yaml }}"
+            # values that are not in the template go back to the chart defaults
+            reset_values: true
+        - name: Wait for the Argo CD deployments
+          ansible.builtin.command:
+            cmd: kubectl -n argocd wait --for condition=Available deployment --all --timeout=10m
+          changed_when: false
+        - name: Wait for the Argo CD application controller
+          ansible.builtin.command:
+            cmd: kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=10m
+          changed_when: false
+        # Argo CD generates the password at the first start, it does not expire. argocd-initial-admin-secret only holds
+        # its plain text, it is gone after a password change (Argo CD recommends deleting it): the file is kept then.
+        - name: Read the generated password of the admin account
+          ansible.builtin.command:
+            cmd: kubectl -n argocd get secret argocd-initial-admin-secret --ignore-not-found -o jsonpath={.data.password}
+          register: argocd_initial_password
+          changed_when: false
+          check_mode: false
+          no_log: true
+        - name: Write the password of the admin account to auth/argocd-admin-password
+          ansible.builtin.copy:
+            content: "{{ argocd_initial_password.stdout | b64decode }}\n"
+            dest: "{{ argocd_admin_password_file }}"
+            mode: "0600"
+          no_log: true
+          when: argocd_initial_password.stdout | length > 0
+        # before the root application, so that the ApplicationSet can read the repository at its first sync
+        - name: Apply the credential of the workloads repository
+          vars:
+            workloads_repo_token: "{{ lookup('ansible.builtin.file', workloads_repo_token_file) }}"
+          ansible.builtin.command:
+            cmd: kubectl apply -f -
+            stdin: "{{ lookup('ansible.builtin.template', 'templates/argocd-workloads-repository-secret.yaml.j2') }}"
+          register: argocd_workloads_secret_apply
+          changed_when: argocd_workloads_secret_apply.stdout is search('created|configured')
+          no_log: true
+          when: workloads_repo_url | length > 0 and workloads_repo_token_file is file
+        - name: Apply the bootstrap project and the root application
+          ansible.builtin.command:
+            cmd: kubectl apply -f -
+            stdin: "{{ lookup('ansible.builtin.template', 'templates/argocd-bootstrap.yaml.j2') }}"
+          register: argocd_bootstrap_apply
+          changed_when: argocd_bootstrap_apply.stdout is search('created|configured')
+        # Argo CD does not aggregate the health of child applications into the root application. The applications of
+        # the workloads repository are not waited for, they are not part of the platform.
+        - name: Wait until the root application and the platform applications are synchronized and healthy
+          ansible.builtin.command:
+            cmd: >-
+              kubectl -n argocd get applications.argoproj.io -o
+              jsonpath='{range .items[*]}{.spec.project}/{.metadata.name}={.status.sync.status}/{.status.health.status}{"\n"}{end}'
+          register: argocd_apps
+          changed_when: false
+          check_mode: false
+          until:
+            - argocd_apps.stdout_lines | select('match', '^(bootstrap|platform)/') | list | length > 1
+            - argocd_apps.stdout_lines | select('match', '^(bootstrap|platform)/') | reject('search', '=Synced/Healthy$') | list | length == 0
+          retries: 60
+          delay: 5
+        - name: Show the applications
+          ansible.builtin.debug:
+            var: argocd_apps.stdout_lines

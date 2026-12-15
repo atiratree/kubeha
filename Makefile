@@ -125,6 +125,16 @@ verify-cilium: ## [advanced] Run the Cilium connectivity tests
 	$(call require_profile,advanced)
 	$(ANSIBLE_PLAYBOOK) cluster/network/cilium/verify-cilium.yml $(ANSIBLE_ARGS)
 
+.PHONY: install-argocd
+install-argocd: ## [advanced] Install/upgrade Argo CD, its root application and the workloads repository credential
+	$(call require_profile,advanced)
+	$(ANSIBLE_PLAYBOOK) cluster/gitops/install-argocd.yml $(ANSIBLE_ARGS)
+
+.PHONY: argocd-ui
+argocd-ui: ## [advanced] Forward the Argo CD UI to https://localhost:8080 (user admin, password in auth/argocd-admin-password)
+	$(call require_profile,advanced)
+	KUBECONFIG=auth/kubeconfig kubectl -n argocd port-forward service/argocd-server 8080:443
+
 .PHONY: verify-pod-network
 verify-pod-network: ## Verify the pod network with kubectl
 	scripts/verify-pod-network.sh
@@ -162,7 +172,7 @@ delete-cluster-vms: ## DESTRUCTIVE: delete the dns, master and worker VMs with t
 
 .PHONY: syntax-check
 syntax-check: ## Check the syntax of all playbooks
-	@for playbook in install-dns.yml install-cluster.yml base/*.yml cluster/*.yml cluster/network/*.yml cluster/network/*/*.yml lifecycle/*.yml; do \
+	@for playbook in install-dns.yml install-cluster.yml base/*.yml cluster/*.yml cluster/*/*.yml cluster/*/*/*.yml lifecycle/*.yml; do \
 		grep -q '^  hosts:' "$$playbook" || continue; \
 		$(ANSIBLE_PLAYBOOK) -i hosts.example --syntax-check "$$playbook" >/dev/null || exit 1; \
 		echo "ok: $$playbook"; \

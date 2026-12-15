@@ -1,0 +1,25 @@
+---
+# LoadBalancer address pool and ARP announcements of Cilium (gitops/platform/cilium-lb), see docs/pod-network.md.
+# kubeha.knet/source: kubeha: the platform application replaces repoURL and targetRevision with gitops_repo_url and
+# gitops_revision, the values here are only the defaults.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cilium-lb
+  namespace: argocd
+  labels:
+    kubeha.knet/source: kubeha
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/atiratree/kubeha.git
+    targetRevision: main
+    path: gitops/platform/cilium-lb/overlays/on-prem-a
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

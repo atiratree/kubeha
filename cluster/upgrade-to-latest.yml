@@ -139,3 +139,6 @@
   import_playbook: network/flannel/install-flannel.yml
 - name: Upgrade the pod network (Cilium)
   import_playbook: network/cilium/install-cilium.yml
+# argocd_chart_version in ../profiles/advanced.yaml ("latest" upgrades to the newest release)
+- name: Upgrade Argo CD
+  import_playbook: gitops/install-argocd.yml
