@@ -7,8 +7,8 @@
 - name: Install/upgrade pod network (flannel)
   hosts: masters[0]
   vars_files:
-    - ../../vars.yaml
-    - "../../profiles/{{ profile }}.yaml"
+    - ../../../vars.yaml
+    - "../../../profiles/{{ profile }}.yaml"
   vars:
     flannel_manifest: "/root/kube-flannel-{{ flannel_release }}.yml"
   environment:

@@ -108,22 +108,22 @@ reinstall-cluster: uninstall-cluster install-cluster ## DESTRUCTIVE: uninstall a
 .PHONY: install-flannel
 install-flannel: ## [basic] Install/upgrade the flannel pod network
 	$(call require_profile,basic)
-	$(ANSIBLE_PLAYBOOK) cluster/network/install-flannel.yml $(ANSIBLE_ARGS)
+	$(ANSIBLE_PLAYBOOK) cluster/network/flannel/install-flannel.yml $(ANSIBLE_ARGS)
 
 .PHONY: install-cilium
 install-cilium: ## [advanced] Install/upgrade the Cilium pod network
 	$(call require_profile,advanced)
-	$(ANSIBLE_PLAYBOOK) cluster/network/install-cilium.yml $(ANSIBLE_ARGS)
+	$(ANSIBLE_PLAYBOOK) cluster/network/cilium/install-cilium.yml $(ANSIBLE_ARGS)
 
 .PHONY: install-cilium-lb
 install-cilium-lb: ## [advanced] Apply the LoadBalancer address pool and ARP announcements of Cilium (gitops/platform/cilium-lb)
 	$(call require_profile,advanced)
-	$(ANSIBLE_PLAYBOOK) cluster/network/install-cilium-lb.yml $(ANSIBLE_ARGS)
+	$(ANSIBLE_PLAYBOOK) cluster/network/cilium/install-cilium-lb.yml $(ANSIBLE_ARGS)
 
 .PHONY: verify-cilium
 verify-cilium: ## [advanced] Run the Cilium connectivity tests
 	$(call require_profile,advanced)
-	$(ANSIBLE_PLAYBOOK) cluster/network/verify-cilium.yml $(ANSIBLE_ARGS)
+	$(ANSIBLE_PLAYBOOK) cluster/network/cilium/verify-cilium.yml $(ANSIBLE_ARGS)
 
 .PHONY: verify-pod-network
 verify-pod-network: ## Verify the pod network with kubectl
@@ -162,7 +162,7 @@ delete-cluster-vms: ## DESTRUCTIVE: delete the dns, master and worker VMs with t
 
 .PHONY: syntax-check
 syntax-check: ## Check the syntax of all playbooks
-	@for playbook in install-dns.yml install-cluster.yml base/*.yml cluster/*.yml cluster/network/*.yml lifecycle/*.yml; do \
+	@for playbook in install-dns.yml install-cluster.yml base/*.yml cluster/*.yml cluster/network/*.yml cluster/network/*/*.yml lifecycle/*.yml; do \
 		grep -q '^  hosts:' "$$playbook" || continue; \
 		$(ANSIBLE_PLAYBOOK) -i hosts.example --syntax-check "$$playbook" >/dev/null || exit 1; \
 		echo "ok: $$playbook"; \

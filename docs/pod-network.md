@@ -7,7 +7,7 @@ Pods get their IP addresses and cross-node connectivity from a CNI plugin select
 
 The plugin cannot be changed in a running cluster, the install playbooks stop when the cluster runs the other plugin. To change it, reinstall the cluster.
 
-The Flannel installation ([cluster/network/install-flannel.yml](../cluster/network/install-flannel.yml)):
+The Flannel installation ([cluster/network/flannel/install-flannel.yml](../cluster/network/flannel/install-flannel.yml)):
 
 - `pod_network_cidr` (default `10.244.0.0/16`) is passed to `kubeadm init --pod-network-cidr` and to the Flannel config. Each node gets its own `/24` from this range.
   It must not overlap with the service range (`service_cidr`, `10.96.0.0/12` in the basic profile, `10.96.0.0/16` in the advanced one) or the libvirt network of the nodes (`192.168.150.0/24`, [base/kubeha-network.xml](../base/kubeha-network.xml)). `make validate` checks it.
@@ -30,8 +30,8 @@ The pod network range cannot be changed in an existing cluster. To change it, re
 
 ## Cilium
 
-[cluster/network/install-cilium.yml](../cluster/network/install-cilium.yml) installs Cilium with Helm (chart `oci://quay.io/cilium/charts/cilium`, the Fedora `helm` package on the first master)
-with the values of [cluster/network/templates/cilium-values.yaml.j2](../cluster/network/templates/cilium-values.yaml.j2).
+[cluster/network/cilium/install-cilium.yml](../cluster/network/cilium/install-cilium.yml) installs Cilium with Helm (chart `oci://quay.io/cilium/charts/cilium`, the Fedora `helm` package on the first master)
+with the values of [cluster/network/cilium/templates/cilium-values.yaml.j2](../cluster/network/cilium/templates/cilium-values.yaml.j2).
 Its variables (`cilium_*`) are only in [profiles/advanced.yaml](../profiles/advanced.yaml) (`profile: advanced` in `vars.yaml`), `make validate` fails when `cni_plugin` is `cilium` without them.
 
 - **kube-proxy replacement**: Cilium handles services, NodePorts, externalIPs and hostPorts with eBPF. kubeadm does not install kube-proxy (`proxy.disabled` in the kubeadm configuration, also kept by `kubeadm upgrade`).
@@ -51,7 +51,7 @@ Its variables (`cilium_*`) are only in [profiles/advanced.yaml](../profiles/adva
 With Cilium and `cilium_l2_announcements: true` (default), `LoadBalancer` services get an address in the libvirt network of the nodes ([LB IPAM](https://docs.cilium.io/en/stable/network/lb-ipam/)), which a worker announces with ARP ([L2 announcements](https://docs.cilium.io/en/stable/network/l2-announcements/)), so they are reachable from the libvirt host:
 
 - The address pool (`CiliumLoadBalancerIPPool`, `192.168.150.3-192.168.150.9`) and the announcement policy (`CiliumL2AnnouncementPolicy`, workers, interfaces `^en.*`) are in [gitops/platform/cilium-lb](../gitops/platform/cilium-lb), the pool in the overlay of the cluster (`overlays/<cluster_name>`). `make validate` checks that the pool is in the libvirt network, outside of its DHCP range and not an address of a host or the API server VIP.
-- [cluster/network/install-cilium-lb.yml](../cluster/network/install-cilium-lb.yml) applies them with `kubectl apply -k` (`make install-cilium-lb`, also part of the installation). Objects removed from the files are not deleted.
+- [cluster/network/cilium/install-cilium-lb.yml](../cluster/network/cilium/install-cilium-lb.yml) applies them with `kubectl apply -k` (`make install-cilium-lb`, also part of the installation). Objects removed from the files are not deleted.
 - Address plan of the libvirt network: `.1` libvirt host, `.2` API server VIP, `.3-.9` LoadBalancer pool, `.10-.19` infrastructure VMs with a fixed address (DHCP reservation, e.g. the VPN gateway to AWS of the advanced plan), `.20-.254` DHCP range of the VMs ([base/kubeha-network.xml](../base/kubeha-network.xml)).
   The pool must stay outside the DHCP range, otherwise a new VM could get an address that a worker announces. When 7 addresses are not enough, shrink the DHCP range and add a block at its end (e.g. `.200-.254`) to the pool, so that `.10-.19` stays free.
 - A service gets the next free address, or a fixed one with the annotation `lbipam.cilium.io/ips`.
@@ -76,7 +76,7 @@ Cilium supports a range of Kubernetes versions per release, see the [Kubernetes 
 Flannel is not tied to Kubernetes releases. It only uses stable Kubernetes APIs (nodes, config maps, daemon sets, RBAC) and supports Kubernetes v1.17+.
 
 - Kubernetes upgrades and downgrades (`cluster/upgrade-to-latest.yml`, `cluster/upgrade-downgrade-to-version.yml`) do not change the pod network configuration. kubeadm only manages its own addons (CoreDNS, kube-proxy).
-- `cluster/upgrade-to-latest.yml` upgrades Flannel after all nodes are upgraded by running `cluster/network/install-flannel.yml`. With `flannel_version: latest` it applies the newest release, with a pinned version the manifest stays unchanged.
+- `cluster/upgrade-to-latest.yml` upgrades Flannel after all nodes are upgraded by running `cluster/network/flannel/install-flannel.yml`. With `flannel_version: latest` it applies the newest release, with a pinned version the manifest stays unchanged.
 - Flannel can be upgraded or downgraded separately by changing `flannel_version` and running `make install-flannel`.
   The manifest is applied in place and the Flannel pods are replaced one node at a time. The applied manifests are kept in `/root/kube-flannel-<version>.yml` on the first master.
 - In place downgrades or changes of `flannel_backend` may require cleanup. See the [Flannel upgrade documentation](https://github.com/flannel-io/flannel/blob/master/Documentation/upgrade.md) for removing Flannel and installing it again, followed by a reboot of the nodes.

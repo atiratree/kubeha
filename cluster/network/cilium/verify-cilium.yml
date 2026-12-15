@@ -5,8 +5,8 @@
 - name: Verify Cilium (cilium connectivity test)
   hosts: masters[0]
   vars_files:
-    - ../../vars.yaml
-    - "../../profiles/{{ profile }}.yaml"
+    - ../../../vars.yaml
+    - "../../../profiles/{{ profile }}.yaml"
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
   tasks:

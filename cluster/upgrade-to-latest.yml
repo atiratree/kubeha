@@ -136,6 +136,6 @@
 # upgrade the pod network plugin after all nodes are upgraded (flannel_version in ../profiles/basic.yaml, cilium_version in ../profiles/advanced.yaml,
 # "latest" upgrades to the newest release)
 - name: Upgrade the pod network (Flannel)
-  import_playbook: network/install-flannel.yml
+  import_playbook: network/flannel/install-flannel.yml
 - name: Upgrade the pod network (Cilium)
-  import_playbook: network/install-cilium.yml
+  import_playbook: network/cilium/install-cilium.yml

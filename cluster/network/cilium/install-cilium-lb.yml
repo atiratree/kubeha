@@ -7,8 +7,8 @@
 - name: Install the LoadBalancer addresses (Cilium)
   hosts: masters[0]
   vars_files:
-    - ../../vars.yaml
-    - "../../profiles/{{ profile }}.yaml"
+    - ../../../vars.yaml
+    - "../../../profiles/{{ profile }}.yaml"
   vars:
     cilium_lb_dir: /root/kubeha-gitops/cilium-lb
   environment:
@@ -27,7 +27,7 @@
         # the overlay refers to the base, so the whole directory is copied
         - name: Copy gitops/platform/cilium-lb
           ansible.builtin.copy:
-            src: ../../gitops/platform/cilium-lb/
+            src: ../../../gitops/platform/cilium-lb/
             dest: "{{ cilium_lb_dir }}/"
             mode: "0644"
             directory_mode: "0755"

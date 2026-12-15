@@ -12,11 +12,11 @@
   import_playbook: kubeadm/kubeadm-join-nodes.yml
 # pod network, picked according to the cni_plugin variable of the profile (../profiles/<name>.yaml)
 - name: Install the pod network (Flannel)
-  import_playbook: network/install-flannel.yml
+  import_playbook: network/flannel/install-flannel.yml
 - name: Install the pod network (Cilium)
-  import_playbook: network/install-cilium.yml
+  import_playbook: network/cilium/install-cilium.yml
 - name: Install the LoadBalancer addresses (Cilium)
-  import_playbook: network/install-cilium-lb.yml
+  import_playbook: network/cilium/install-cilium-lb.yml
 # CoreDNS is scheduled once the pod network is ready, spread its replicas over the nodes
 - name: Spread CoreDNS
   import_playbook: network/spread-coredns.yml
