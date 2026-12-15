@@ -1,0 +1,36 @@
+---
+# Applications of the workloads repository (replaced with workloads_repo_url and workloads_revision), see docs/gitops.md:
+# one application workload-<namespace> per directory clusters/on-prem-a/<namespace> of the repository, in the workloads
+# project. The repository contains only manifests, no Application objects, so it cannot choose its own project.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: workloads
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/atiratree/miranda.git
+        revision: main
+        directories:
+          - path: clusters/on-prem-a/*
+  template:
+    metadata:
+      name: "workload-{{ .path.basenameNormalized }}"
+    spec:
+      project: workloads
+      source:
+        repoURL: https://github.com/atiratree/miranda.git
+        targetRevision: main
+        path: "{{ .path.path }}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{ .path.basenameNormalized }}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

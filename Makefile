@@ -4,11 +4,33 @@
 #   make install-cluster ANSIBLE_ARGS="-v"
 # Environment variables can be passed on the command line, e.g.:
 #   make install-cluster ANSIBLE_HOST_KEY_CHECKING=False
+# The profile of the cluster (profiles/<name>.yaml, the variables that differ between the clusters) is set by
+# profile in vars.yaml. For the make targets it can be overridden (passed as -e profile=<name>):
+# - locally with the file profile (not in git), which contains only the name of the profile, e.g.:
+#     echo advanced > profile
+# - for a single run with PROFILE, which also takes precedence over the file profile, e.g.:
+#     make install-cluster PROFILE=advanced
+# ansible-playbook run directly always uses profile in vars.yaml (or -e profile=<name>).
+# Use the same profile for every target of a cluster.
 
 ANSIBLE_PLAYBOOK ?= ansible-playbook
 ANSIBLE_ARGS ?=
 # VMs for update-hosts (host pattern from the hosts file)
 VMS ?= dns:masters:workers
+# local profile of the make targets: the content of the file profile (not in git), not validated
+LOCAL_PROFILE_FILE := profile
+LOCAL_PROFILE := $(if $(wildcard $(LOCAL_PROFILE_FILE)),$(strip $(file < $(LOCAL_PROFILE_FILE))))
+# profile for a single run (profiles/<name>.yaml), by default the local profile, empty for the profile in vars.yaml
+PROFILE ?= $(LOCAL_PROFILE)
+
+ifneq ($(PROFILE),)
+ifeq ($(wildcard profiles/$(PROFILE).yaml),)
+$(error profile $(PROFILE) (PROFILE or the file profile): profiles/$(PROFILE).yaml does not exist)
+endif
+override ANSIBLE_ARGS := -e profile=$(PROFILE) $(ANSIBLE_ARGS)
+endif
+# active profile: PROFILE, the file profile or profile in vars.yaml
+ACTIVE_PROFILE := $(or $(PROFILE),$(shell sed -n 's/^profile:[[:space:]]*["'"'"']\{0,1\}\([a-zA-Z0-9_-]*\).*/\1/p' vars.yaml))
 
 .DEFAULT_GOAL := help
 
@@ -18,6 +40,16 @@ define confirm
 	@if [ "$(CONFIRM)" != "yes" ]; then \
 		read -r -p "$(1) Type 'yes' to continue: " answer; \
 		[ "$$answer" = "yes" ] || { echo "Aborted."; exit 1; }; \
+	fi
+endef
+
+# Targets marked [basic] or [advanced] in their help text only work with that profile, they stop with another one.
+# Unmarked targets work with every profile.
+# usage: $(call require_profile,<profile>)
+define require_profile
+	@if [ "$(ACTIVE_PROFILE)" != "$(1)" ]; then \
+		echo "This target needs the $(1) profile, the active profile is $(ACTIVE_PROFILE) (PROFILE, the file profile or profile in vars.yaml)." >&2; \
+		exit 1; \
 	fi
 endef
 
@@ -52,7 +84,7 @@ regenerate-host-keys: ## Regenerate ssh host keys in the dns, master and worker 
 	ansible dns:masters:workers -m shell -a 'rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && systemctl restart sshd' $(ANSIBLE_ARGS)
 
 .PHONY: validate
-validate: ## Check the hosts file and vars.yaml (also done at the start of the install and upgrade playbooks)
+validate: ## Check the hosts file, vars.yaml and the profile (also done at the start of the install and upgrade playbooks)
 	$(ANSIBLE_PLAYBOOK) cluster/validate.yml $(ANSIBLE_ARGS)
 
 ##@ Installation
@@ -74,12 +106,62 @@ uninstall-cluster: ## DESTRUCTIVE: uninstall Kubernetes from the nodes, VMs are 
 reinstall-cluster: uninstall-cluster install-cluster ## DESTRUCTIVE: uninstall and install the cluster again (CONFIRM=yes skips the prompt)
 
 .PHONY: install-flannel
-install-flannel: ## Install/upgrade the flannel pod network
-	$(ANSIBLE_PLAYBOOK) cluster/network/install-flannel.yml $(ANSIBLE_ARGS)
+install-flannel: ## [basic] Install/upgrade the flannel pod network
+	$(call require_profile,basic)
+	$(ANSIBLE_PLAYBOOK) cluster/network/flannel/install-flannel.yml $(ANSIBLE_ARGS)
+
+.PHONY: install-cilium
+install-cilium: ## [advanced] Install/upgrade the Cilium pod network
+	$(call require_profile,advanced)
+	$(ANSIBLE_PLAYBOOK) cluster/network/cilium/install-cilium.yml $(ANSIBLE_ARGS)
+
+.PHONY: install-cilium-lb
+install-cilium-lb: ## [advanced] Apply the LoadBalancer address pool and ARP announcements of Cilium (gitops/platform/cilium-lb)
+	$(call require_profile,advanced)
+	$(ANSIBLE_PLAYBOOK) cluster/network/cilium/install-cilium-lb.yml $(ANSIBLE_ARGS)
+
+.PHONY: install-argocd
+install-argocd: ## [advanced] Install/upgrade Argo CD, its root application and the workloads repository credential
+	$(call require_profile,advanced)
+	$(ANSIBLE_PLAYBOOK) cluster/gitops/install-argocd.yml $(ANSIBLE_ARGS)
+
+.PHONY: argocd-ui
+argocd-ui: ## [advanced] Forward the Argo CD UI to https://localhost:8080 (user admin, password in auth/argocd-admin-password)
+	$(call require_profile,advanced)
+	KUBECONFIG=auth/kubeconfig kubectl -n argocd port-forward service/argocd-server 8080:443
+
+##@ Testing
+
+# The test scripts use kubectl with KUBECONFIG, by default auth/kubeconfig of this repository (an exported KUBECONFIG
+# takes precedence). The failover tests shut down VMs one at a time and start them again.
+TEST_TARGETS := verify-pod-network check-control-plane test-master-failover test-dns-failover test-lb-failover
+$(TEST_TARGETS): export KUBECONFIG ?= $(CURDIR)/auth/kubeconfig
 
 .PHONY: verify-pod-network
-verify-pod-network: ## Verify the pod network with kubectl
+verify-pod-network: ## Verify the pod network: a pod on every node, pod addresses, CNI configuration and routes
 	scripts/verify-pod-network.sh
+
+.PHONY: verify-cilium
+verify-cilium: ## [advanced] Run the Cilium connectivity tests (several minutes)
+	$(call require_profile,advanced)
+	$(ANSIBLE_PLAYBOOK) cluster/network/cilium/verify-cilium.yml $(ANSIBLE_ARGS)
+
+.PHONY: check-control-plane
+check-control-plane: ## Show the state of the control plane, read-only (SINCE=<RFC3339 time> adds the controller manager leader log)
+	scripts/tests/check-control-plane.sh $(if $(SINCE),--since $(SINCE))
+
+.PHONY: test-master-failover
+test-master-failover: ## Shut down one master VM at a time and check the control plane and the pod network (MASTERS=<VMs>, default all)
+	scripts/tests/test-master-failover.sh $(MASTERS)
+
+.PHONY: test-dns-failover
+test-dns-failover: ## Shut down one DNS server VM at a time and check name resolution (DNS_SERVERS=<VMs>, default all)
+	scripts/tests/test-dns-failover.sh $(DNS_SERVERS)
+
+.PHONY: test-lb-failover
+test-lb-failover: ## [advanced] Shut down the node that announces a LoadBalancer address and measure the failover
+	$(call require_profile,advanced)
+	scripts/tests/test-lb-failover.sh
 
 ##@ Upgrades
 
@@ -114,7 +196,7 @@ delete-cluster-vms: ## DESTRUCTIVE: delete the dns, master and worker VMs with t
 
 .PHONY: syntax-check
 syntax-check: ## Check the syntax of all playbooks
-	@for playbook in install-dns.yml install-cluster.yml base/*.yml cluster/*.yml cluster/network/*.yml lifecycle/*.yml; do \
+	@for playbook in install-dns.yml install-cluster.yml base/*.yml cluster/*.yml cluster/*/*.yml cluster/*/*/*.yml lifecycle/*.yml; do \
 		grep -q '^  hosts:' "$$playbook" || continue; \
 		$(ANSIBLE_PLAYBOOK) -i hosts.example --syntax-check "$$playbook" >/dev/null || exit 1; \
 		echo "ok: $$playbook"; \
@@ -127,6 +209,12 @@ lint: ## Lint the playbooks and YAML files with ansible-lint (install it first, 
 
 .PHONY: help
 help: ## Show this help
-	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make \033[36m<target>\033[0m [ANSIBLE_ARGS=...] [VMS=...]\n"} \
-		/^[a-zA-Z0-9_-]+:.*##/ { printf "  \033[36m%-28s\033[0m %s\n", $$1, $$2 } \
+	@awk -v profile="$(ACTIVE_PROFILE)" 'BEGIN {FS = ":.*## *"; \
+			printf "Usage: make \033[36m<target>\033[0m [ANSIBLE_ARGS=...] [PROFILE=...] [VMS=...] [SINCE=...] [MASTERS=...] [DNS_SERVERS=...]\n"; \
+			printf "Active profile: \033[1m%s\033[0m (precedence: PROFILE, the file profile, profile in vars.yaml).\n", profile; \
+			printf "Targets marked [basic] or [advanced] need that profile, the others work with every profile.\n"} \
+		/^[a-zA-Z0-9_-]+:.*##/ { desc = $$2; tag = ""; \
+			if (match(desc, /^\[[a-z]+\] /)) { tag = substr(desc, 2, RLENGTH - 3); desc = substr(desc, RLENGTH + 1) } \
+			color = (tag == "" ? "" : (tag == profile ? "\033[32m" : "\033[2m")); \
+			printf "  \033[36m%-28s\033[0m %s%-10s\033[0m %s\n", $$1, color, (tag == "" ? "" : "[" tag "]"), desc } \
 		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) }' $(MAKEFILE_LIST)

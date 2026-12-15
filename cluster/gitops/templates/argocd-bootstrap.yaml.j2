@@ -1,0 +1,109 @@
+# Bootstrap objects of Argo CD, managed by kubeha (cluster/gitops/templates/argocd-bootstrap.yaml.j2), see docs/gitops.md.
+# Everything else comes from Git: the root application applies gitops/clusters/<cluster_name> of gitops_repo_url.
+# The bootstrap project of the root application: it only creates Argo CD objects (projects, applications,
+# ApplicationSets) in the argocd namespace from the kubeha repository. The projects of the applications come from Git,
+# so the root application cannot depend on them.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: bootstrap
+  namespace: argocd
+spec:
+  description: Root application of the cluster, Argo CD objects from the kubeha repository
+  sourceRepos:
+    - "{{ gitops_repo_url }}"
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: argocd
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: argoproj.io
+      kind: AppProject
+    - group: argoproj.io
+      kind: Application
+    - group: argoproj.io
+      kind: ApplicationSet
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: bootstrap
+  source:
+    repoURL: "{{ gitops_repo_url }}"
+    targetRevision: "{{ gitops_revision }}"
+    path: "gitops/clusters/{{ cluster_name }}"
+    kustomize:
+      # the repositories and revisions of the files in Git are defaults, the variables of the installation replace them
+      # (forks, branches, another workloads repository)
+      patches:
+        # applications that read the kubeha repository
+        - target:
+            kind: Application
+            labelSelector: kubeha.knet/source=kubeha
+          patch: |-
+            - op: replace
+              path: /spec/source/repoURL
+              value: "{{ gitops_repo_url }}"
+            - op: replace
+              path: /spec/source/targetRevision
+              value: "{{ gitops_revision }}"
+        - target:
+            kind: AppProject
+            name: platform
+          patch: |-
+            - op: replace
+              path: /spec/sourceRepos
+              value: ["{{ gitops_repo_url }}"]
+{% if workloads_repo_url %}
+        - target:
+            kind: AppProject
+            name: workloads
+          patch: |-
+            - op: replace
+              path: /spec/sourceRepos
+              value: ["{{ workloads_repo_url }}"]
+        - target:
+            kind: ApplicationSet
+            name: workloads
+          patch: |-
+            - op: replace
+              path: /spec/generators/0/git/repoURL
+              value: "{{ workloads_repo_url }}"
+            - op: replace
+              path: /spec/generators/0/git/revision
+              value: "{{ workloads_revision }}"
+            - op: replace
+              path: /spec/template/spec/source/repoURL
+              value: "{{ workloads_repo_url }}"
+            - op: replace
+              path: /spec/template/spec/source/targetRevision
+              value: "{{ workloads_revision }}"
+{% else %}
+        # no workloads repository: the project permits no source and the ApplicationSet is not applied
+        - target:
+            kind: AppProject
+            name: workloads
+          patch: |-
+            - op: replace
+              path: /spec/sourceRepos
+              value: []
+        - target:
+            kind: ApplicationSet
+            name: workloads
+          patch: |-
+            apiVersion: argoproj.io/v1alpha1
+            kind: ApplicationSet
+            metadata:
+              name: workloads
+            $patch: delete
+{% endif %}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

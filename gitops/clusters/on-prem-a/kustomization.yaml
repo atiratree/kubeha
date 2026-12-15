@@ -1,0 +1,10 @@
+---
+# What runs in on-prem-a, applied by its root application (cluster/gitops/templates/argocd-bootstrap.yaml.j2):
+# the Argo CD projects, one Application per platform component and the ApplicationSet of the workloads repository.
+# See docs/gitops.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../platform/argocd-projects
+  - cilium-lb.yaml
+  - workloads.yaml

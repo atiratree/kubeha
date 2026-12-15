@@ -1,4 +1,11 @@
 ---
+# Variables of all clusters. The variables that differ between the basic and the advanced cluster are in profiles/<name>.yaml.
+
+# profile of the cluster: basic (Flannel and kube-proxy) or advanced (Cilium, docs/scaleup-multicluster). Every playbook
+# loads profiles/<profile>.yaml after this file, its variables take precedence. Use the same profile for every playbook
+# of a cluster. For a single run: make <target> PROFILE=<name> or ansible-playbook -e profile=<name>.
+profile: basic
+
 # Kubernetes minor version used when installing the cluster.
 # Available versions can be listed with: dnf repoquery 'kubernetes1.*-kubeadm'
 # https://packages.fedoraproject.org/search?query=kubernetes1
@@ -8,10 +15,10 @@ k8s_install_minor_version: "1.37"
 k8s_upgrade_version: "1.37.3"
 force_upgrade_downgrade: false
 
-# WARNING: setting scheduler_with_ha_apiserver_connection to true might hurt during upgrades
+# kube-controller-manager and kube-scheduler connect to the API server VIP instead of the API server of their node
+# (--master in the kubeadm configuration, https://github.com/kubernetes/kubeadm/issues/2271).
+# WARNING: true might hurt during upgrades, they can then talk to a newer API server than their own version
 # (see https://kubernetes.io/releases/version-skew-policy/#kube-controller-manager-kube-scheduler-and-cloud-controller-manager)
-# overrides KCM and scheduler to use domain name instead of local API endpoint (upstream solution https://github.com/kubernetes/kubernetes/pull/94398)
-# https://github.com/kubernetes/kubeadm/issues/2271
 kcm_scheduler_with_ha_apiserver_connection: false
 
 # SELinux mode of the master and worker nodes: enforcing or permissive
@@ -23,6 +30,13 @@ apiserver_port_backend: "6443"
 # a stopping API server keeps serving this long while its /readyz fails, so that haproxy (marks it down after about 8s)
 # removes it before its connections are closed. Must stay below the termination grace period of the static pod (30s).
 apiserver_shutdown_delay_duration: "15s"
+
+# name of the cluster: lowercase letters, digits and '-', at most 32 characters (limit of the Cilium cluster name)
+cluster_name: on-prem-a
+# topology labels of all nodes (topology.kubernetes.io/region and topology.kubernetes.io/zone), set by the kubelet
+# when the node registers. Used by topology-aware routing and later by Istio locality. One zone for the whole cluster.
+topology_region: on-prem
+topology_zone: "{{ cluster_name }}"
 
 # kernel parameter minimums of the master and worker nodes: only raised when the current value is lower
 # (same values as Kubespray, aligned with the OpenShift Node Tuning Operator and kops)
@@ -49,15 +63,9 @@ node_port_range: "30000-32767"
 # pod network (CNI plugin)
 # pod IP range, must not overlap with the service range (service_cidr) or the libvirt network of the nodes (base/kubeha-network.xml)
 pod_network_cidr: "10.244.0.0/16"
-# service IP range (kubeadm default), at most a /12, must not overlap with the pod network or the libvirt network of the nodes
-service_cidr: "10.96.0.0/12"
-# CNI plugin installed by cluster/install.yml: flannel
-cni_plugin: flannel
-# "latest" or a specific release, e.g. "v0.28.11" (https://github.com/flannel-io/flannel/releases)
-flannel_version: "latest"
-# host-gw: routes pod traffic directly between nodes, faster, requires all nodes in the same L2 network (true for the kubeha network)
-# vxlan: overlay network, works on any network (e.g. when nodes are in different L2 networks)
-flannel_backend: host-gw
+
+# the CNI plugin (cni_plugin), its variables, the service range (service_cidr) and the kernel of the nodes
+# (node_kernel_version) are in the profiles: profiles/basic.yaml (Flannel) and profiles/advanced.yaml (Cilium)
 
 # lifecycle/renew-certificates.yml
 # recreate kubelet client certificates even when they are not expired

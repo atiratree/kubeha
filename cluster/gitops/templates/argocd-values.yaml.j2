@@ -1,0 +1,14 @@
+# Helm values of Argo CD, managed by kubeha (cluster/gitops/templates/argocd-values.yaml.j2), see docs/gitops.md
+# https://github.com/argoproj/argo-helm/blob/main/charts/argo-cd/values.yaml
+# One replica of each component (chart default, no Redis HA): an outage of Argo CD stops the synchronization, not the
+# workloads. Values equal to the defaults of the chart are left out, unless they are a decision of kubeha.
+
+global:
+  # gets its DNS record with the ingress gateway (stage 2), until then: make argocd-ui (port-forward)
+  domain: "argocd.{{ cluster_name }}.kubeha.knet"
+
+# login with OIDC is deferred, the local admin account is used (make argocd-password)
+dex:
+  enabled: false
+notifications:
+  enabled: false

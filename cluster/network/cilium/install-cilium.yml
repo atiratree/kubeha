@@ -1,0 +1,124 @@
+---
+# Pod network (Cilium with kube-proxy replacement), see docs/pod-network.md
+# Helm and kubectl run on the lab host with auth/kubeconfig (during cluster/install.yml its temporary copy that connects
+# to the API server VIP address), the nodes only get what they need to run Kubernetes. helm and kubectl must be
+# installed on the lab host (make validate checks it).
+# https://docs.cilium.io/en/stable/installation/k8s-install-helm/
+# https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/
+- name: Install/upgrade pod network (Cilium)
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../../../vars.yaml
+    - "../../../profiles/{{ profile }}.yaml"
+  vars:
+    # recommended chart location of the Cilium documentation (signed with cosign)
+    cilium_chart: oci://quay.io/cilium/charts/cilium
+    # auth/kubeconfig, during cluster/install.yml its temporary copy (set there with set_fact, which takes precedence)
+    lab_kubeconfig: "{{ playbook_dir }}/../../../auth/kubeconfig"
+  environment:
+    KUBECONFIG: "{{ lab_kubeconfig }}"
+  tasks:
+    - name: Install Cilium
+      when: cni_plugin == 'cilium'
+      block:
+        # changing the plugin of a running cluster is not supported, reinstall the cluster instead
+        - name: Find a Flannel installation
+          ansible.builtin.command:
+            cmd: kubectl get namespace kube-flannel --ignore-not-found -o name
+          register: flannel_namespace
+          changed_when: false
+          check_mode: false
+        - name: Check that the cluster does not run Flannel
+          ansible.builtin.assert:
+            that: flannel_namespace.stdout | length == 0
+            fail_msg: >-
+              The cluster runs Flannel, but cni_plugin is cilium. Changing the pod network plugin needs a reinstallation
+              of the cluster (make reinstall-cluster with the new profile).
+            quiet: true
+        # without a version Helm picks the newest release of the chart (pre-releases are skipped)
+        - name: Resolve the latest Cilium chart version
+          ansible.builtin.command:
+            cmd: "helm show chart {{ cilium_chart }}"
+          register: cilium_chart_latest
+          changed_when: false
+          check_mode: false
+          when: cilium_version == 'latest'
+        - name: Set the Cilium chart version
+          ansible.builtin.set_fact:
+            cilium_chart_version: >-
+              {{ cilium_chart_latest.stdout | regex_search('^version: *(\S+)$', '\1', multiline=True) | first
+              if cilium_version == 'latest' else cilium_version }}
+        # any other error than a missing release (e.g. no helm, API server unreachable) stops here, so that it is not
+        # taken for the first installation (which restarts CRI-O on all nodes)
+        - name: Check whether Cilium is installed
+          ansible.builtin.command:
+            cmd: helm status cilium --namespace kube-system
+          register: cilium_release
+          changed_when: false
+          failed_when: cilium_release.rc != 0 and cilium_release.stderr is not search('release. not found')
+          check_mode: false
+        # the values are rendered in memory, no file is left on the lab host or the nodes
+        - name: Install/upgrade Cilium {{ cilium_chart_version | default(cilium_version | default('')) }}
+          kubernetes.core.helm:
+            name: cilium
+            chart_ref: "{{ cilium_chart }}"
+            chart_version: "{{ cilium_chart_version }}"
+            release_namespace: kube-system
+            kubeconfig: "{{ lab_kubeconfig }}"
+            values: "{{ lookup('ansible.builtin.template', 'templates/cilium-values.yaml.j2') | from_yaml }}"
+            # values that are not in the template go back to the chart defaults
+            reset_values: true
+        - name: Wait for the Cilium agents to run on all nodes
+          ansible.builtin.command:
+            cmd: kubectl -n kube-system rollout status daemonset/cilium --timeout=10m
+          changed_when: false
+        - name: Wait for the Cilium operator
+          ansible.builtin.command:
+            cmd: kubectl -n kube-system rollout status deployment/cilium-operator --timeout=10m
+          changed_when: false
+        - name: Remember the first installation of Cilium (CRI-O is restarted)
+          ansible.builtin.set_fact:
+            cilium_first_installation: "{{ cilium_release.rc != 0 }}"
+
+# The Cilium documentation asks for a restart of CRI-O after the first installation, so that it uses the CNI
+# configuration of Cilium (05-cilium.conflist). Containers keep running during the restart.
+# https://docs.cilium.io/en/stable/network/kubernetes/configuration/#crio
+- name: Restart CRI-O after the first installation of Cilium
+  hosts: masters:workers
+  serial: 1
+  vars_files:
+    - ../../../vars.yaml
+    - "../../../profiles/{{ profile }}.yaml"
+  tasks:
+    - name: Restart CRI-O
+      ansible.builtin.systemd:
+        name: crio
+        state: restarted
+      when:
+        - cni_plugin == 'cilium'
+        - hostvars['localhost']['cilium_first_installation'] | default(false)
+
+# Hubble starts once the pod network works. The status of the installation: cilium status (make verify-cilium runs
+# the Cilium CLI on the lab host).
+- name: Wait for Hubble
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../../../vars.yaml
+    - "../../../profiles/{{ profile }}.yaml"
+  vars:
+    # auth/kubeconfig, during cluster/install.yml its temporary copy (set there with set_fact, which takes precedence)
+    lab_kubeconfig: "{{ playbook_dir }}/../../../auth/kubeconfig"
+  environment:
+    KUBECONFIG: "{{ lab_kubeconfig }}"
+  tasks:
+    - name: Wait for the Cilium Envoy proxies, Hubble Relay and Hubble UI
+      ansible.builtin.command:
+        cmd: "kubectl -n kube-system rollout status {{ item }} --timeout=10m"
+      loop:
+        - daemonset/cilium-envoy
+        - deployment/hubble-relay
+        - deployment/hubble-ui
+      changed_when: false
+      when: cni_plugin == 'cilium'

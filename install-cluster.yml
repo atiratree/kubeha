@@ -39,6 +39,7 @@
   hosts: masters:workers
   vars_files:
     - vars.yaml
+    - "profiles/{{ profile }}.yaml"
   vars:
     main_interface: "{{ ansible_facts['interfaces'] | select('match', '^en') | first }}"
     dns_ips: "{{ groups.dns | map('extract', hostvars, 'ansible_host') }}"
@@ -93,6 +94,8 @@
       ansible.builtin.dnf:
         name: "*"
         state: latest
+    - name: Configure the kernel
+      ansible.builtin.include_tasks: cluster/configure-kernel.yml
     # the SELinux policies for keepalived and the k8s components below are kept, so that enforcing mode can be used as well
     - name: Set SELinux mode to {{ selinux_state }}
       ansible.posix.selinux:
@@ -158,6 +161,7 @@
   hosts: masters
   vars_files:
     - vars.yaml
+    - "profiles/{{ profile }}.yaml"
   vars:
     main_interface: "{{ ansible_facts['interfaces'] | select('match', '^en') | first }}"
     vrrp_instance_state: "{% if inventory_hostname == groups.masters[0] %}MASTER{% else %}BACKUP{% endif %}" # initially always make the master-1 the MASTER
@@ -376,6 +380,7 @@
   hosts: masters:workers
   vars_files:
     - vars.yaml
+    - "profiles/{{ profile }}.yaml"
   tasks:
   # https://www.server-world.info/en/note?os=Fedora_45&p=kubernetes&f=1
   # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/

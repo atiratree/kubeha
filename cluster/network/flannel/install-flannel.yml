@@ -7,7 +7,8 @@
 - name: Install/upgrade pod network (flannel)
   hosts: masters[0]
   vars_files:
-    - ../../vars.yaml
+    - ../../../vars.yaml
+    - "../../../profiles/{{ profile }}.yaml"
   vars:
     flannel_manifest: "/root/kube-flannel-{{ flannel_release }}.yml"
   environment:
@@ -16,6 +17,20 @@
     - name: Install flannel
       when: cni_plugin == 'flannel'
       block:
+        # changing the plugin of a running cluster is not supported, reinstall the cluster instead
+        - name: Find a Cilium installation
+          ansible.builtin.command:
+            cmd: kubectl -n kube-system get daemonset cilium --ignore-not-found -o name
+          register: cilium_daemonset
+          changed_when: false
+          check_mode: false
+        - name: Check that the cluster does not run Cilium
+          ansible.builtin.assert:
+            that: cilium_daemonset.stdout | length == 0
+            fail_msg: >-
+              The cluster runs Cilium, but cni_plugin is flannel. Use the profile of the cluster (profile in vars.yaml, e.g. advanced),
+              changing the pod network plugin needs a reinstallation of the cluster.
+            quiet: true
         # github redirects /releases/latest to /releases/tag/<version>
         - name: Resolve latest flannel release
           ansible.builtin.uri:
@@ -30,7 +45,7 @@
         - name: Set flannel release
           ansible.builtin.set_fact:
             flannel_release: "{{ flannel_latest.location | basename if flannel_version == 'latest' else flannel_version }}"
-        - name: Download flannel manifest ({{ flannel_release }})
+        - name: Download flannel manifest ({{ flannel_release | default(flannel_version | default('')) }})
           ansible.builtin.get_url:
             url: "https://github.com/flannel-io/flannel/releases/download/{{ flannel_release }}/kube-flannel.yml"
             dest: "{{ flannel_manifest }}"
@@ -41,7 +56,7 @@
             path: "{{ flannel_manifest }}"
             regexp: '"Network": "[^"]*"'
             replace: '"Network": "{{ pod_network_cidr }}"'
-        - name: Set flannel backend to {{ flannel_backend }}
+        - name: Set flannel backend to {{ flannel_backend | default('') }}
           ansible.builtin.replace:
             path: "{{ flannel_manifest }}"
             regexp: '"Type": "[^"]*"'

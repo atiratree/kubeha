@@ -1,0 +1,30 @@
+---
+- name: Install Kubernetes (first control-plane node)
+  hosts: masters[0]
+  vars_files:
+    - ../../vars.yaml
+    - "../../profiles/{{ profile }}.yaml"
+  tasks:
+    # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/high-availability/#steps-for-the-first-control-plane-node
+    # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/create-cluster-kubeadm/
+    # https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-init/
+    # https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/control-plane-flags/
+    # the kubeadm configuration file replaces the command line flags
+    - name: Write the kubeadm configuration
+      ansible.builtin.template:
+        src: templates/kubeadm-init-config.yaml.j2
+        dest: /etc/kubernetes/kubeadm-init-config.yaml
+        mode: "0600"
+    - name: Validate the kubeadm configuration
+      ansible.builtin.command:
+        cmd: kubeadm config validate --config /etc/kubernetes/kubeadm-init-config.yaml
+      changed_when: false
+    - name: Initialize first master control-plane node
+      ansible.builtin.command:
+        cmd: "kubeadm init --config /etc/kubernetes/kubeadm-init-config.yaml"
+        creates: /etc/kubernetes/admin.conf
+    - name: Copy KUBECONFIG to local ./auth
+      ansible.builtin.fetch:
+        src: /etc/kubernetes/admin.conf
+        dest: ../../auth/kubeconfig
+        flat: true

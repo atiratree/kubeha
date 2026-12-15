@@ -1,0 +1,37 @@
+---
+# Kernel of the master and worker nodes (node_kernel_version in the profiles, profiles/<name>.yaml). Empty: the latest kernel of the system,
+# new kernels become the default boot entry. A version (e.g. 7.3.8-300.fc45) is installed from the Fedora release in its
+# name next to the kernels of the system and booted by default (after the reboot of the playbook), newer kernels from
+# system updates do not become the default. The booted kernel is never removed by dnf (installonly_limit).
+# Needed while the kernel of the system cannot run the pod network, see docs/pod-network.md.
+- name: Install the pinned kernel {{ node_kernel_version }}
+  vars:
+    node_kernel_release: "{{ node_kernel_version | regex_search('\\.fc([0-9]+)$', '\\1') | first }}"
+  ansible.builtin.dnf:
+    name:
+      - kernel-{{ node_kernel_version }}
+      - kernel-modules-extra-{{ node_kernel_version }}
+    releasever: "{{ node_kernel_release }}"
+    disablerepo: "*"
+    enablerepo: fedora,updates
+    allow_downgrade: true # an older version of an installed package, needed although kernels are installed side by side
+    state: present
+  when: node_kernel_version | length > 0
+- name: Keep the default boot entry on kernel updates (unless the kernel is pinned)
+  ansible.builtin.lineinfile:
+    path: /etc/sysconfig/kernel
+    regexp: "^UPDATEDEFAULT="
+    line: "UPDATEDEFAULT={{ 'no' if node_kernel_version | length > 0 else 'yes' }}"
+- name: Read the default kernel
+  ansible.builtin.command: grubby --default-kernel
+  register: node_default_kernel
+  changed_when: false
+  check_mode: false
+- name: Boot the pinned kernel by default {{ node_kernel_version }}
+  vars:
+    node_kernel_image: "/boot/vmlinuz-{{ node_kernel_version }}.{{ ansible_facts['architecture'] }}"
+  ansible.builtin.command: "grubby --set-default {{ node_kernel_image }}"
+  changed_when: true
+  when:
+    - node_kernel_version | length > 0
+    - node_default_kernel.stdout != node_kernel_image

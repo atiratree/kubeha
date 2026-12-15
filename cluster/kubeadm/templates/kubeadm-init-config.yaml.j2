@@ -1,0 +1,54 @@
+# kubeadm configuration of the first control-plane node, managed by kubeha (cluster/kubeadm/templates/kubeadm-init-config.yaml.j2)
+# https://kubernetes.io/docs/reference/config-api/kubeadm-config.v1beta4/
+# https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/control-plane-flags/
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  # address and port of the API server of this node (haproxy on the masters listens on apiserver_port_frontend)
+  advertiseAddress: "{{ hostvars[inventory_hostname]['ansible_host'] }}"
+  bindPort: {{ apiserver_port_backend }}
+# the token kubeadm init creates (generated when not given) is not used, the joins get a fresh token from
+# kubeadm-join-nodes.yml. Expires after 1 hour instead of the default 24 hours.
+bootstrapTokens:
+  - ttl: 1h
+    description: kubeha init
+nodeRegistration:
+{% include 'kubeadm-node-registration.yaml.j2' +%}
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+# the API server VIP (keepalived) and the haproxy port
+controlPlaneEndpoint: "api-kube.kubeha.knet:{{ apiserver_port_frontend }}"
+networking:
+  podSubnet: "{{ pod_network_cidr }}"
+  serviceSubnet: "{{ service_cidr }}"
+{% if cni_plugin == 'cilium' %}
+# Cilium replaces kube-proxy (kubeProxyReplacement), kubeadm does not install it. The setting is stored in the
+# kubeadm-config ConfigMap, so kubeadm upgrade does not install kube-proxy either.
+proxy:
+  disabled: true
+{% endif %}
+apiServer:
+  extraArgs:
+    # graceful shutdown behind haproxy, see apiserver_shutdown_delay_duration in vars.yaml
+    - name: shutdown-delay-duration
+      value: "{{ apiserver_shutdown_delay_duration }}"
+  # additional names of the API server certificate: the API server VIP address ([api] group in the hosts file),
+  # so that clients can connect to the VIP without DNS (kubeadm adds api-kube.kubeha.knet from controlPlaneEndpoint)
+  certSANs:
+{% for host in groups['api'] %}
+    - "{{ hostvars[host]['ansible_host'] }}"
+{% endfor %}
+{% if kcm_scheduler_with_ha_apiserver_connection %}
+# kube-controller-manager and kube-scheduler connect to the API server VIP instead of the API server of their node
+# (kubeadm writes the local API endpoint into their kubeconfig, https://github.com/kubernetes/kubeadm/issues/2271).
+# --master overrides the server of the kubeconfig. Stored in the kubeadm-config ConfigMap, so joins and upgrades keep it.
+controllerManager:
+  extraArgs:
+    - name: master
+      value: "https://api-kube.kubeha.knet:{{ apiserver_port_frontend }}"
+scheduler:
+  extraArgs:
+    - name: master
+      value: "https://api-kube.kubeha.knet:{{ apiserver_port_frontend }}"
+{% endif %}

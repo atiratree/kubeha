@@ -1,0 +1,19 @@
+---
+# The workers answer ARP requests for the addresses of LoadBalancer services on their main network interface.
+# For each service one node holds a lease (cilium-l2announce-<namespace>-<service> in kube-system) and answers,
+# another node takes over 10 to 20 s after it fails (lease duration 15 s, renew deadline 5 s, retry period 2 s).
+# Not supported: externalTrafficPolicy: Local (the announcing node can be a node without a backend).
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: node-network
+spec:
+  # the control plane nodes carry the API server VIP and no service traffic
+  nodeSelector:
+    matchExpressions:
+      - key: node-role.kubernetes.io/control-plane
+        operator: DoesNotExist
+  # the network interface of the nodes in the libvirt network (enp1s0), not the Cilium interfaces
+  interfaces:
+    - ^en.*
+  loadBalancerIPs: true

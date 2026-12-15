@@ -5,13 +5,17 @@
 #   3. the CNI configuration on every node (inspected by a privileged host network pod):
 #      - /etc/cni/net.d contains only the configs of the pod network plugin (no cri-o default configs)
 #      - CRI-O selects the CNI network (cni_default_network)
-#      - there is a route to the pod CIDR of every other node, a gateway must be the IP of that node
-#      - the cni0 bridge has the gateway address of the node pod CIDR (checked after the test pods are running)
+#      - there is a route to the pod CIDR of every other node:
+#        Flannel: a gateway must be the IP of that node, Cilium (tunnel mode): through cilium_host
+#      - Flannel: the cni0 bridge has the gateway address of the node pod CIDR (checked after the test pods are running)
+#      - Cilium: the cilium_vxlan device exists, cilium_host has an address of the node pod CIDR, the agent of the node
+#        reports the kube-proxy replacement as active, there are no kube-proxy rules and no kube-proxy DaemonSet
 #   4. every pod can reach every other pod (pod-to-pod across nodes)
 #   5. every pod can resolve the cluster DNS (kubernetes.default)
 #   6. every pod can reach the test pods through a ClusterIP service by its DNS name
 #   7. there is a Ready CoreDNS pod and the CoreDNS replicas run on different nodes
 #
+# The pod network plugin (flannel or cilium) is detected from its DaemonSet.
 # The test resources are created in a randomly named namespace (kubeha-pod-network-test-*), which is always deleted at the end.
 # kubectl uses the cluster from the environment (KUBECONFIG or ~/.kube/config).
 #
@@ -202,18 +206,23 @@ EOF
 # usage: check_node_cni <node>
 check_node_cni() {
   local node="$1"
-  local configs crio_cni routes flannel other route via
+  local configs crio_cni routes flannel links kube_proxy_rules other route via
   inspect_node "$node" cni "$(cat <<'EOF'
 echo '### cni-configs'; ls -1 /etc/cni/net.d
 echo '### crio-cni'; grep -h cni_default_network /etc/crio/crio.conf.d/*.conf 2>/dev/null || true
 echo '### routes'; ip -4 route show
 echo '### flannel'; cat /run/flannel/subnet.env 2>/dev/null || true
+echo '### links'; ip -br link show | awk '{ print $1 }' | cut -d@ -f1
+echo '### kube-proxy-rules'; { iptables-save 2>/dev/null; ip6tables-save 2>/dev/null; } | grep -c '^:KUBE-SVC' || true
+nft list tables 2>/dev/null | grep -w kube-proxy || true
 EOF
 )" || return 0
   configs=$(section cni-configs "$inspect_output")
   crio_cni=$(section crio-cni "$inspect_output")
   routes=$(section routes "$inspect_output")
   flannel=$(section flannel "$inspect_output")
+  links=$(section links "$inspect_output")
+  kube_proxy_rules=$(section kube-proxy-rules "$inspect_output")
 
   echo "-- ${node} (IP ${node_ip[$node]}, pod CIDR ${node_cidr[$node]:-none})"
   echo "   CNI configs: $(echo "$configs" | paste -sd ' ')"
@@ -240,23 +249,88 @@ EOF
     fail "${node}: CRI-O cni_default_network is not set in /etc/crio/crio.conf.d"
   fi
 
-  # routes to the pod CIDRs of the other nodes, a gateway (via) must be the IP of that node
-  # (e.g. not the keepalived VIP, which can move to another master node)
+  # routes to the pod CIDRs of the other nodes
+  # Flannel: a gateway (via) must be the IP of that node (e.g. not the keepalived VIP, which can move to another master node)
+  # Cilium in tunnel mode: through cilium_host, the agent encapsulates the traffic to the node IP of the destination
   for other in "${nodes[@]}"; do
     [[ "$other" == "$node" || -z "${node_cidr[$other]}" ]] && continue
     route=$(awk -v cidr="${node_cidr[$other]}" '$1 == cidr { print; exit }' <<<"$routes")
     via=$(awk '{ for (i = 1; i < NF; i++) if ($i == "via") { print $(i + 1); exit } }' <<<"$route")
     if [[ -z "$route" ]]; then
       fail "${node}: no route to ${node_cidr[$other]} (${other})"
-    elif [[ -n "$via" && "$via" != "${node_ip[$other]}" ]]; then
+    elif [[ "$CNI_PLUGIN" == "flannel" && -n "$via" && "$via" != "${node_ip[$other]}" ]]; then
       fail "${node}: route to ${node_cidr[$other]} (${other}) goes via ${via}, expected the node IP ${node_ip[$other]}: ${route}"
+    elif [[ "$CNI_PLUGIN" == "cilium" && "$route" != *"dev cilium_host"* ]]; then
+      fail "${node}: route to ${node_cidr[$other]} (${other}) does not use cilium_host: ${route}"
     else
       pass "${node}: route to ${node_cidr[$other]} (${other}): ${route}"
     fi
   done
+
+  if [[ "$CNI_PLUGIN" == "cilium" ]]; then
+    if grep -qx cilium_vxlan <<<"$links"; then
+      pass "${node}: tunnel device cilium_vxlan exists"
+    else
+      fail "${node}: tunnel device cilium_vxlan does not exist"
+    fi
+    if [[ "$(head -1 <<<"$kube_proxy_rules")" == "0" && -z "$(tail -n +2 <<<"$kube_proxy_rules")" ]]; then
+      pass "${node}: no kube-proxy rules (iptables KUBE-SVC chains, nftables kube-proxy table)"
+    else
+      fail "${node}: kube-proxy rules exist: $(paste -sd ' ' <<<"$kube_proxy_rules")"
+    fi
+    check_cilium_agent "$node"
+  fi
 }
 
-# inspects the cni0 bridge of a node, it is created with the first pod on the node, so it needs running pods
+# checks that the Cilium agent of a node reports the kube-proxy replacement as active
+# usage: check_cilium_agent <node>
+check_cilium_agent() {
+  local node="$1"
+  local agent status
+  agent=$(kubectl -n kube-system get pods -l k8s-app=cilium --field-selector "spec.nodeName=${node}" -o name | head -1)
+  if [[ -z "$agent" ]]; then
+    fail "${node}: no Cilium agent pod"
+    return 0
+  fi
+  status=$(kubectl -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg status 2>&1 | grep '^KubeProxyReplacement:') || true
+  echo "   ${status:-KubeProxyReplacement: unknown}"
+  if [[ "$status" == "KubeProxyReplacement:"*"True"* ]]; then
+    pass "${node}: Cilium agent ${agent#pod/} reports the kube-proxy replacement as active"
+  else
+    fail "${node}: Cilium agent ${agent#pod/} does not report the kube-proxy replacement as active: ${status:-no status}"
+  fi
+}
+
+# inspects the device of the pod network on a node, it needs running pods (Flannel creates cni0 with the first pod)
+# Flannel: the cni0 bridge has the gateway address of the node pod CIDR
+# Cilium: cilium_host has an address of the node pod CIDR (the router address of the node)
+# usage: check_node_pod_device <node>
+check_node_pod_device() {
+  local node="$1"
+  if [[ "$CNI_PLUGIN" == "cilium" ]]; then
+    check_node_cilium_host "$node"
+  else
+    check_node_bridge "$node"
+  fi
+}
+
+# usage: check_node_cilium_host <node>
+check_node_cilium_host() {
+  local node="$1"
+  local cidr="${node_cidr[$node]}"
+  local address
+  inspect_node "$node" device "ip -4 -br addr show dev cilium_host 2>/dev/null || true" || return 0
+  address=$(awk '{ print $3 }' <<<"$inspect_output")
+  echo "-- ${node}: cilium_host ${address:-none}"
+  if [[ -z "$address" ]]; then
+    fail "${node}: cilium_host has no IPv4 address"
+  elif [[ -n "$cidr" ]] && ip_in_cidr "${address%/*}" "$cidr"; then
+    pass "${node}: cilium_host has ${address} from the node pod CIDR ${cidr}"
+  else
+    fail "${node}: cilium_host has ${address}, expected an address of the node pod CIDR ${cidr:-none}"
+  fi
+}
+
 # usage: check_node_bridge <node>
 check_node_bridge() {
   local node="$1"
@@ -298,6 +372,17 @@ done < <(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.
 for node in "${not_ready_nodes[@]}"; do
   fail "${node} is not Ready, its checks are skipped"
 done
+
+# the pod network plugin, detected from its DaemonSet
+if kubectl -n kube-system get daemonset cilium >/dev/null 2>&1; then
+  CNI_PLUGIN=cilium
+elif kubectl -n kube-flannel get daemonset kube-flannel-ds >/dev/null 2>&1; then
+  CNI_PLUGIN=flannel
+else
+  echo "No pod network plugin found (DaemonSet kube-system/cilium or kube-flannel/kube-flannel-ds)" >&2
+  exit 1
+fi
+echo "Pod network plugin: ${CNI_PLUGIN}"
 if [[ ${#nodes[@]} -eq 0 ]]; then
   echo "No Ready nodes found" >&2
   exit 1
@@ -321,6 +406,13 @@ check_coredns
 
 echo
 echo "== CNI configuration on the nodes"
+if [[ "$CNI_PLUGIN" == "cilium" ]]; then
+  if kubectl -n kube-system get daemonset kube-proxy >/dev/null 2>&1; then
+    fail "the kube-proxy DaemonSet exists, the Cilium kube-proxy replacement should be used instead"
+  else
+    pass "no kube-proxy DaemonSet"
+  fi
+fi
 for node in "${nodes[@]}"; do
   check_node_cni "$node"
 done
@@ -342,9 +434,9 @@ fi
 kubectl -n "$NAMESPACE" get pods -o wide
 
 echo
-echo "== cni0 bridge on the nodes"
+echo "== Pod network device on the nodes"
 for node in "${nodes[@]}"; do
-  check_node_bridge "$node"
+  check_node_pod_device "$node"
 done
 
 echo

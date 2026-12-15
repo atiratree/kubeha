@@ -2,7 +2,7 @@
 # CRI-O uses the first CNI config found in /etc/cni/net.d unless cni_default_network is set.
 # The cri-o package ships a default bridge config (100-crio-bridge.conflist) which gives every node
 # the same pod IP range (10.85.0.0/16) without routes between the nodes, and a loopback config.
-# - Selecting the network of the CNI plugin (see cni_plugin in vars.yaml) makes CRI-O ignore other configs
+# - Selecting the network of the CNI plugin (see cni_plugin in the profiles, profiles/<name>.yaml) makes CRI-O ignore other configs
 #   and wait until the plugin writes its config. The drop-in is kept on cri-o package updates.
 # - The configs shipped by cri-o are removed as well, so they cannot be used by mistake. They can be restored
 #   by cri-o package updates, so this is also run by cluster/upgrade-to-latest.yml.
@@ -16,8 +16,10 @@
 # drop-ins are applied in lexical order and later files override earlier ones, so the name should sort last
 - name: Select the CNI network of the pod network plugin in CRI-O
   vars:
+    # the name in the CNI configuration of the plugin (Flannel: 10-flannel.conflist, Cilium: 05-cilium.conflist)
     cni_network_names:
       flannel: cbr0
+      cilium: cilium
   ansible.builtin.copy:
     dest: /etc/crio/crio.conf.d/99-kubeha-cni.conf
     mode: "0644"

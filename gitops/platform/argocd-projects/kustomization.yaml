@@ -1,0 +1,7 @@
+---
+# Argo CD projects, the same in every cluster, see docs/gitops.md. Applied by the root application of the cluster
+# (gitops/clusters/<cluster_name>), which replaces the repositories with gitops_repo_url and workloads_repo_url.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - projects.yaml

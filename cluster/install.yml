@@ -6,20 +6,52 @@
       ansible.builtin.command:
         cmd: "kubeadm config images pull"
       changed_when: true
-# following picked according to kcm_scheduler_with_ha_apiserver_connection variable in ../vars.yaml
 - name: Initialize the first control-plane node
-  import_playbook: kubeadm-init.yml
-- name: Initialize the first control-plane node (kube-controller-manager and scheduler with HA API server connection)
-  import_playbook: kubeadm-init-kcm-scheduler-with-ha-apiserver-connection.yml
-- name: Join the other control-plane nodes
-  import_playbook: kubeadm-join-control-plane-node.yml
-- name: Join the other control-plane nodes (kube-controller-manager and scheduler with HA API server connection)
-  import_playbook: kubeadm-join-control-plane-node-kcm-scheduler-with-ha-apiserver-connection.yml
-- name: Join the worker nodes
-  import_playbook: kubeadm-join-worker-node.yml
-# pod network, picked according to cni_plugin variable in ../vars.yaml
-- name: Install the pod network
-  import_playbook: network/install-flannel.yml
+  import_playbook: kubeadm/kubeadm-init.yml
+- name: Join the other control-plane nodes and the workers
+  import_playbook: kubeadm/kubeadm-join-nodes.yml
+# The playbooks below run Helm and kubectl on the lab host. auth/kubeconfig connects to api-kube.kubeha.knet, which the
+# lab host may not resolve yet (Readme): they use a temporary copy that connects to the address of the API server VIP
+# (in the API server certificate). It contains the admin credentials (mode 0600, auth/ is not in git) and is deleted at
+# the end of the installation.
+- name: Create the temporary kubeconfig of the lab host
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
+  vars:
+    admin_kubeconfig: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../auth/kubeconfig', rstrip=false) }}"
+    vip_server: "https://{{ hostvars[groups['api'][0]]['ansible_host'] }}:{{ apiserver_port_frontend }}"
+  tasks:
+    - name: Write auth/kubeconfig-install.tmp (auth/kubeconfig with the API server VIP address)
+      ansible.builtin.copy:
+        content: "{{ admin_kubeconfig | regex_replace('(?m)^(\\s*server: ).*$', '\\1' ~ vip_server) }}"
+        dest: "{{ playbook_dir }}/../auth/kubeconfig-install.tmp"
+        mode: "0600"
+      no_log: true
+    # set_fact takes precedence over the default (auth/kubeconfig) in the vars of the playbooks
+    - name: Use the temporary kubeconfig in the playbooks of the installation
+      ansible.builtin.set_fact:
+        lab_kubeconfig: "{{ playbook_dir }}/../auth/kubeconfig-install.tmp"
+# pod network, picked according to the cni_plugin variable of the profile (../profiles/<name>.yaml)
+- name: Install the pod network (Flannel)
+  import_playbook: network/flannel/install-flannel.yml
+- name: Install the pod network (Cilium)
+  import_playbook: network/cilium/install-cilium.yml
+- name: Install the LoadBalancer addresses (Cilium)
+  import_playbook: network/cilium/install-cilium-lb.yml
 # CoreDNS is scheduled once the pod network is ready, spread its replicas over the nodes
 - name: Spread CoreDNS
   import_playbook: network/spread-coredns.yml
+# GitOps after the pod network, picked according to the gitops_enabled variable of the profile
+- name: Install Argo CD
+  import_playbook: gitops/install-argocd.yml
+- name: Delete the temporary kubeconfig of the lab host
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Delete auth/kubeconfig-install.tmp
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/../auth/kubeconfig-install.tmp"
+        state: absent

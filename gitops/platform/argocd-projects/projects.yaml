@@ -1,0 +1,65 @@
+---
+# https://argo-cd.readthedocs.io/en/stable/user-guide/projects/
+# The projects exist before the applications that use them (sync wave -1).
+# the default project permits nothing: an application without a project is refused
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: default
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  sourceRepos: []
+  sourceNamespaces: []
+  destinations: []
+  namespaceResourceBlacklist:
+    - group: "*"
+      kind: "*"
+---
+# platform components: from the kubeha repository (replaced with gitops_repo_url), anywhere in the cluster
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  description: Platform components from the kubeha repository
+  sourceRepos:
+    - https://github.com/atiratree/kubeha.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+---
+# applications: from the workloads repository (replaced with workloads_repo_url), namespaced objects outside the
+# platform namespaces. A component that adds a platform namespace (e.g. istio-system) adds it here.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: workloads
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  description: Applications from the workloads repository
+  sourceRepos:
+    - https://github.com/atiratree/miranda.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+    - server: "*"
+      namespace: "!kube-system"
+    - server: "*"
+      namespace: "!kube-public"
+    - server: "*"
+      namespace: "!kube-node-lease"
+    - server: "*"
+      namespace: "!default"
+    - server: "*"
+      namespace: "!argocd"
+  clusterResourceWhitelist: []

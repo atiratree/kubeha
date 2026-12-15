@@ -7,10 +7,12 @@
   gather_facts: false
   vars_files:
     - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
   vars:
     # kube-controller-manager default (--node-cidr-mask-size): every node gets a /24 of the pod network
     node_cidr_mask_size: 24
     cluster_hosts: "{{ groups['dns'] | default([]) + groups['api'] | default([]) + groups['masters'] | default([]) + groups['workers'] | default([]) }}"
+    lb_ip_pool_file: "{{ (playbook_dir ~ '/../gitops/platform/cilium-lb/overlays/' ~ cluster_name ~ '/ip-pool.yaml') | realpath }}"
   tasks:
   # inventory
     - name: Check that there are masters
@@ -41,6 +43,22 @@
         quiet: true
       loop: "{{ cluster_hosts }}"
     # variables
+    # a missing file of a templated vars_files entry is skipped by Ansible without an error
+    - name: Check that the profile exists
+      ansible.builtin.assert:
+        that: profile is string and (playbook_dir ~ '/../profiles/' ~ profile ~ '.yaml') is file
+        fail_msg: "profile (in vars.yaml or PROFILE) must name a file in profiles/, profiles/{{ profile }}.yaml does not exist"
+        quiet: true
+    # the variables that differ between the clusters are only in the profiles (profiles/<name>.yaml)
+    - name: Check that the variables of a profile are defined
+      vars:
+        profile_vars_missing: >-
+          {{ ['cni_plugin', 'service_cidr', 'node_kernel_version', 'gitops_enabled'] | reject('in', query('ansible.builtin.varnames', '.+')) | sort }}
+      ansible.builtin.assert:
+        that: profile_vars_missing | length == 0
+        fail_msg: >-
+          the profile profiles/{{ profile }}.yaml (profile in vars.yaml) does not define {{ profile_vars_missing | join(', ') }}
+        quiet: true
     - name: Check the allowed values
       ansible.builtin.assert:
         that: lookup('vars', item.key) in item.value
@@ -52,8 +70,7 @@
       vars:
         allowed_values:
           selinux_state: [enforcing, permissive]
-          cni_plugin: [flannel]
-          flannel_backend: [host-gw, vxlan, wireguard]
+          cni_plugin: [flannel, cilium]
     - name: Check the boolean variables
       ansible.builtin.assert:
         that: lookup('vars', item) is boolean
@@ -65,9 +82,76 @@
         that:
           - k8s_install_minor_version is match('^1\.[0-9]+$')
           - k8s_upgrade_version is match('^1\.[0-9]+\.[0-9]+$')
-          - flannel_version == 'latest' or flannel_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
-        fail_msg: "k8s_install_minor_version must look like 1.37, k8s_upgrade_version like 1.37.3, flannel_version 'latest' or like v0.28.11"
+        fail_msg: "k8s_install_minor_version must look like 1.37, k8s_upgrade_version like 1.37.3"
         quiet: true
+    # the variables of Flannel are only in profiles/basic.yaml
+    - name: Check the Flannel variables
+      when: cni_plugin == 'flannel'
+      block:
+        - name: Check that the Flannel variables are defined
+          vars:
+            flannel_vars_missing: "{{ ['flannel_backend', 'flannel_version'] | difference(query('ansible.builtin.varnames', '^flannel_')) | sort }}"
+          ansible.builtin.assert:
+            that: flannel_vars_missing | length == 0
+            fail_msg: >-
+              cni_plugin is flannel, but {{ flannel_vars_missing | join(', ') }} not defined:
+              use the basic profile (profile: basic in vars.yaml, make <target> PROFILE=basic)
+            quiet: true
+        - name: Check the Flannel version and backend
+          ansible.builtin.assert:
+            that:
+              - flannel_version == 'latest' or flannel_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+              - flannel_backend in ['host-gw', 'vxlan', 'wireguard']
+            fail_msg: "flannel_version must be 'latest' or like v0.28.11, flannel_backend one of host-gw, vxlan, wireguard"
+            quiet: true
+    # the variables of Cilium are only in profiles/advanced.yaml
+    - name: Check the Cilium variables
+      when: cni_plugin == 'cilium'
+      block:
+        - name: Check that the Cilium variables are defined
+          vars:
+            cilium_vars_missing: >-
+              {{ ['cilium_version', 'cilium_cli_version', 'cilium_cluster_id', 'cilium_k8s_service_host', 'cilium_l2_announcements']
+                 | difference(query('ansible.builtin.varnames', '^cilium_')) | sort }}
+          ansible.builtin.assert:
+            that: cilium_vars_missing | length == 0
+            fail_msg: >-
+              cni_plugin is cilium, but {{ cilium_vars_missing | join(', ') }} not defined:
+              use the advanced profile (profile: advanced in vars.yaml, make <target> PROFILE=advanced)
+            quiet: true
+        # Helm and kubectl run on the lab host (cluster/network/cilium), not on the nodes
+        - name: Find helm and kubectl on the lab host
+          ansible.builtin.command:
+            cmd: "sh -c 'command -v {{ item }}'"
+          register: lab_host_tools
+          changed_when: false
+          failed_when: false
+          check_mode: false
+          loop: [helm, kubectl]
+        - name: Check that helm and kubectl are installed on the lab host
+          ansible.builtin.assert:
+            that: lab_host_tools.results | rejectattr('rc', 'equalto', 0) | list | length == 0
+            fail_msg: >-
+              cni_plugin cilium needs {{ lab_host_tools.results | rejectattr('rc', 'equalto', 0) | map(attribute='item') | join(' and ') }}
+              on the lab host (helm: sudo dnf install helm, kubectl: the kubernetes-client package of the Kubernetes version of the cluster)
+            quiet: true
+        - name: Check the Cilium versions
+          ansible.builtin.assert:
+            that:
+              - cilium_version == 'latest' or cilium_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+              - cilium_cli_version == 'latest' or cilium_cli_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+            fail_msg: "cilium_version must be 'latest' or like 1.20.5 (chart version, without v), cilium_cli_version 'latest' or like v0.20.3"
+            quiet: true
+        - name: Check the Cilium cluster ID
+          ansible.builtin.assert:
+            that: cilium_cluster_id is integer and 1 <= cilium_cluster_id <= 255
+            fail_msg: "cilium_cluster_id must be a number from 1 to 255 (not quoted), not {{ cilium_cluster_id }}"
+            quiet: true
+        - name: Check that cilium_l2_announcements is a boolean
+          ansible.builtin.assert:
+            that: cilium_l2_announcements is boolean
+            fail_msg: "cilium_l2_announcements must be true or false (not quoted), not {{ cilium_l2_announcements }}"
+            quiet: true
     - name: Check the ports
       ansible.builtin.assert:
         that:
@@ -85,16 +169,139 @@
           - sysctl_minimum_values.values() | map('type_debug') | unique == ['int']
         fail_msg: "sysctl_minimum_values must map kernel parameters to numbers"
         quiet: true
+    - name: Check that gitops_enabled is a boolean
+      ansible.builtin.assert:
+        that: gitops_enabled is boolean
+        fail_msg: "gitops_enabled must be true or false (not quoted), not {{ gitops_enabled }}"
+        quiet: true
+    # Argo CD (cluster/gitops/install-argocd.yml), its variables are only in profiles/advanced.yaml
+    - name: Check the GitOps variables
+      when: gitops_enabled is sameas true
+      block:
+        - name: Check that the GitOps variables are defined
+          vars:
+            gitops_vars_missing: >-
+              {{ ['argocd_chart_version', 'gitops_repo_url', 'gitops_revision', 'workloads_repo_url', 'workloads_revision']
+                 | reject('in', query('ansible.builtin.varnames', '.+')) | sort }}
+          ansible.builtin.assert:
+            that: gitops_vars_missing | length == 0
+            fail_msg: >-
+              gitops_enabled is true, but {{ gitops_vars_missing | join(', ') }} not defined:
+              use the advanced profile (profile: advanced in vars.yaml, make <target> PROFILE=advanced)
+            quiet: true
+        - name: Check that GitOps runs with Cilium
+          ansible.builtin.assert:
+            that: cni_plugin == 'cilium'
+            fail_msg: "gitops_enabled needs cni_plugin: cilium, the platform content in gitops/ uses Cilium objects"
+            quiet: true
+        - name: Check the GitOps variables
+          ansible.builtin.assert:
+            that:
+              - argocd_chart_version == 'latest' or argocd_chart_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+              - gitops_repo_url is match('^(https://|git@)')
+              - gitops_revision is string and gitops_revision | length > 0
+              - workloads_repo_url == '' or workloads_repo_url is match('^https://[^/]+/[^/]+/[^/]+$')
+              - workloads_revision is string and workloads_revision | length > 0
+            fail_msg: >-
+              argocd_chart_version must be 'latest' or like 10.20.12, gitops_repo_url an https:// or git@ URL,
+              workloads_repo_url empty or an https:// URL of a repository (the token authenticates over HTTPS), the revisions not empty
+            quiet: true
+        - name: Check that the cluster has a directory in gitops/clusters
+          ansible.builtin.assert:
+            that: (playbook_dir ~ '/../gitops/clusters/' ~ cluster_name ~ '/kustomization.yaml') is file
+            fail_msg: "gitops_enabled needs gitops/clusters/{{ cluster_name }}/kustomization.yaml (the applications of the cluster)"
+            quiet: true
+        # a private workloads repository needs the token (Argo CD would only report the error after the installation)
+        - name: Check whether the workloads repository can be read without a token  # noqa: command-instead-of-module
+          ansible.builtin.command:
+            cmd: "git ls-remote --heads {{ workloads_repo_url }}"
+          environment:
+            GIT_TERMINAL_PROMPT: "0"
+          register: workloads_repo_anonymous
+          changed_when: false
+          failed_when: false
+          check_mode: false
+          when: workloads_repo_url | length > 0 and not (playbook_dir ~ '/../auth/workloads-repo-token') is file
+        - name: Check that a private workloads repository has a token
+          ansible.builtin.assert:
+            that: workloads_repo_anonymous is skipped or workloads_repo_anonymous.rc == 0
+            fail_msg: >-
+              {{ workloads_repo_url }} cannot be read without credentials: put a fine-grained access token (read-only
+              contents of the repository) into auth/workloads-repo-token, see docs/gitops.md
+            quiet: true
+        # Ansible runs from the working copy, Argo CD reads gitops/ from the remote: both must be the same
+        # git ls-remote has no module (ansible.builtin.git clones or updates a repository)
+        - name: Read the commit of gitops_revision on the remote  # noqa: command-instead-of-module
+          ansible.builtin.command:
+            cmd: "git ls-remote {{ gitops_repo_url }} {{ gitops_revision }} refs/heads/{{ gitops_revision }} refs/tags/{{ gitops_revision }}"
+            chdir: "{{ playbook_dir }}/.."
+          register: gitops_remote
+          changed_when: false
+          check_mode: false
+        - name: Check that gitops_revision exists on the remote
+          ansible.builtin.assert:
+            that: gitops_remote.stdout | length > 0 or gitops_revision is match('^[0-9a-f]{40}$')
+            fail_msg: "{{ gitops_revision }} does not exist in {{ gitops_repo_url }}: push it (Argo CD reads from the remote) or set gitops_revision"
+            quiet: true
+        - name: Compare gitops/ of the working copy with the remote
+          vars:
+            gitops_commit: "{{ (gitops_remote.stdout_lines | first).split() | first if gitops_remote.stdout | length > 0 else gitops_revision }}"
+          ansible.builtin.shell:
+            cmd: |
+              set -e
+              if ! git cat-file -e "{{ gitops_commit }}^{commit}" 2>/dev/null; then
+                echo "commit {{ gitops_commit }} of {{ gitops_revision }} is not in the working copy, run git fetch"; exit 1
+              fi
+              changes=$(git diff --name-only "{{ gitops_commit }}" -- gitops/; git ls-files --others --exclude-standard -- gitops/)
+              if [ -n "$changes" ]; then
+                echo "gitops/ differs from {{ gitops_revision }} on the remote ({{ gitops_commit }}), commit and push or set gitops_revision:"
+                echo "$changes"; exit 1
+              fi
+            chdir: "{{ playbook_dir }}/.."
+          register: gitops_compare
+          changed_when: false
+          failed_when: false
+          check_mode: false
+        - name: Check that gitops/ of the working copy is the same as on the remote
+          ansible.builtin.assert:
+            that: gitops_compare.rc == 0
+            fail_msg: "{{ gitops_compare.stdout_lines + gitops_compare.stderr_lines }}"
+            quiet: true
+    - name: Check the pinned kernel version
+      ansible.builtin.assert:
+        that: node_kernel_version is string and node_kernel_version is match('^([^-\s]+-[^-\s]+\.fc[0-9]+)?$')
+        fail_msg: "node_kernel_version must be empty or a Fedora kernel version like 7.3.8-300.fc45, not {{ node_kernel_version }}"
+        quiet: true
     - name: Check the API server shutdown delay
       ansible.builtin.assert:
         that: apiserver_shutdown_delay_duration is match('^[0-9]+s$') and apiserver_shutdown_delay_duration[:-1] | int < 30
         fail_msg: "apiserver_shutdown_delay_duration must be seconds below the termination grace period of 30s, like 15s"
         quiet: true
+    # used in names of Kubernetes objects and files, and as the Cilium cluster name (at most 32 characters)
+    - name: Check the cluster name
+      ansible.builtin.assert:
+        that: cluster_name is string and cluster_name is match('^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$')
+        fail_msg: "cluster_name must be lowercase letters, digits and '-' (at most 32 characters, no '-' at the ends), not {{ cluster_name }}"
+        quiet: true
+    # Kubernetes label values: up to 63 characters, alphanumeric at both ends, '-', '_' and '.' in between
+    - name: Check the topology labels
+      ansible.builtin.assert:
+        that: lookup('vars', item) is match('^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$')
+        fail_msg: "{{ item }} must be a Kubernetes label value (up to 63 letters, digits, '-', '_', '.'), not {{ lookup('vars', item) }}"
+        quiet: true
+      loop: [topology_region, topology_zone]
     - name: Check the kubelet client certificate validity period
       ansible.builtin.assert:
         that: kubelet_client_cert_validity_period == '' or kubelet_client_cert_validity_period is match('^([0-9]+[hms])+$')
         fail_msg: "kubelet_client_cert_validity_period must be empty or a duration like 20m or 8760h"
         quiet: true
+    # Cilium: the address pool of the LoadBalancer services of the cluster (gitops/platform/cilium-lb/overlays/<cluster_name>)
+    - name: Check that the cluster has a LoadBalancer address pool
+      ansible.builtin.assert:
+        that: lb_ip_pool_file is file
+        fail_msg: "cni_plugin cilium needs the LoadBalancer address pool {{ lb_ip_pool_file }} (copy and adapt the one of another cluster)"
+        quiet: true
+      when: cni_plugin == 'cilium' and cilium_l2_announcements
     # networks, the libvirt network of the nodes is read from base/kubeha-network.xml
     - name: Check the networks (libvirt network, addresses, pod and service networks)
       ansible.builtin.script: check-networks.py
@@ -111,6 +318,11 @@
           service_cidr: "{{ service_cidr }}"
           node_cidr_mask_size: "{{ node_cidr_mask_size | int }}"
           k8s_nodes: "{{ (groups['masters'] | default([]) + groups['workers'] | default([])) | length }}"
+          # blocks of the CiliumLoadBalancerIPPool objects in the file ({start, stop} or {cidr})
+          lb_ip_pool_blocks: >-
+            {{ (lookup('file', lb_ip_pool_file) | from_yaml_all | selectattr('kind', 'defined')
+            | selectattr('kind', 'equalto', 'CiliumLoadBalancerIPPool') | map(attribute='spec.blocks') | flatten)
+            if cni_plugin == 'cilium' and cilium_l2_announcements and lb_ip_pool_file is file else [] }}
       register: network_check
       changed_when: false
       failed_when: false

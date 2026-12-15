@@ -7,6 +7,7 @@
   serial: 1
   vars_files:
     - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
   vars:
     kubeadm_upgrade_sub_cmd_force_options: "{% if force_upgrade_downgrade %}--ignore-preflight-errors=all{% else %}{% endif %}"
     kubeadm_upgrade_sub_cmd_force_options_master1: "{% if force_upgrade_downgrade %}--force{% else %}{% endif %}"
@@ -132,6 +133,12 @@
             path: "/etc/kubernetes/admin.conf"
             state: absent
           when: ansible_facts['hostname'] in groups.workers
-# upgrade the pod network plugin after all nodes are upgraded (flannel_version in ../vars.yaml, "latest" upgrades to the newest release)
-- name: Upgrade the pod network
-  import_playbook: network/install-flannel.yml
+# upgrade the pod network plugin after all nodes are upgraded (flannel_version in ../profiles/basic.yaml, cilium_version in ../profiles/advanced.yaml,
+# "latest" upgrades to the newest release)
+- name: Upgrade the pod network (Flannel)
+  import_playbook: network/flannel/install-flannel.yml
+- name: Upgrade the pod network (Cilium)
+  import_playbook: network/cilium/install-cilium.yml
+# argocd_chart_version in ../profiles/advanced.yaml ("latest" upgrades to the newest release)
+- name: Upgrade Argo CD
+  import_playbook: gitops/install-argocd.yml

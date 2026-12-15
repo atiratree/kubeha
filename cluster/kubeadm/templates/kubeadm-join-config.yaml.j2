@@ -1,0 +1,25 @@
+# kubeadm configuration to join a node, managed by kubeha (cluster/kubeadm/templates/kubeadm-join-config.yaml.j2)
+# contains the bootstrap token and the certificate key, written with mode 0600 and removed after the join
+# https://kubernetes.io/docs/reference/config-api/kubeadm-config.v1beta4/#kubeadm-k8s-io-v1beta4-JoinConfiguration
+{% set credentials = hostvars[groups['masters'][0]] %}
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: JoinConfiguration
+discovery:
+  bootstrapToken:
+    # the API server VIP (keepalived) and the haproxy port
+    apiServerEndpoint: "api-kube.kubeha.knet:{{ apiserver_port_frontend }}"
+    token: "{{ credentials['kubeadm_token'] }}"
+    # the public key of the cluster CA, the node verifies the API server with it before it trusts the cluster
+    caCertHashes:
+      - "{{ credentials['kubeadm_ca_cert_hash'] }}"
+nodeRegistration:
+{% include 'kubeadm-node-registration.yaml.j2' +%}
+{% if inventory_hostname in groups['masters'] %}
+controlPlane:
+  localAPIEndpoint:
+    # address and port of the API server of this node (haproxy on the masters listens on apiserver_port_frontend)
+    advertiseAddress: "{{ hostvars[inventory_hostname]['ansible_host'] }}"
+    bindPort: {{ apiserver_port_backend }}
+  # decrypts the control plane certificates uploaded by the first master (kubeadm-certs secret)
+  certificateKey: "{{ credentials['kubeadm_certificate_key'] }}"
+{% endif %}

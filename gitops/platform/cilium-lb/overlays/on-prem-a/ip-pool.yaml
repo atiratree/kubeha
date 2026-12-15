@@ -1,0 +1,18 @@
+---
+# Addresses of LoadBalancer services in the libvirt network of the nodes (192.168.150.0/24). They must be outside the
+# DHCP range (.20-.254, base/kubeha-network.xml), otherwise a new VM could get an address that a worker announces.
+# Address plan of the free part:
+#   .1        libvirt host
+#   .2        API server VIP (keepalived)
+#   .3-.9     this pool, planned: .3 Istio ingress gateway, .4 Istio east-west gateway
+#   .10-.19   infrastructure VMs with a fixed address (DHCP reservation), planned: .10 VPN gateway to AWS
+# make validate checks it. A service asks for a fixed address with the annotation lbipam.cilium.io/ips.
+# More addresses: shrink the DHCP range and add a block at its end (e.g. .200-.254) instead of using .10-.19.
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: node-network
+spec:
+  blocks:
+    - start: 192.168.150.3
+      stop: 192.168.150.9
