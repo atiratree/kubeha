@@ -37,7 +37,8 @@ spec:
       kind: "*"
 ---
 # applications: from the workloads repository (replaced with workloads_repo_url), namespaced objects outside the
-# platform namespaces. A component that adds a platform namespace (e.g. istio-system) adds it here.
+# platform namespaces. A component that adds a platform namespace (e.g. istio-system) adds it here, to the destinations
+# and to clusterResourceBlacklist.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -67,3 +68,15 @@ spec:
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
+  # The destinations above do not apply to the names of Namespace objects: without this list a Namespace manifest in the
+  # workloads repository could take over a platform namespace (and prune would delete it). The same namespaces as above.
+  clusterResourceBlacklist:
+    - group: ""
+      kind: Namespace
+      name: kube-*
+    - group: ""
+      kind: Namespace
+      name: default
+    - group: ""
+      kind: Namespace
+      name: argocd
