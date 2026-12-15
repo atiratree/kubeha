@@ -21,6 +21,9 @@ secrets/
 **/id_ed25519
 **/id_ed25519.pub
 
+# record of the resolved versions (cluster/record-versions.yml), also in the ConfigMap kube-system/installed-versions
+versions/
+
 # ---- downloaded tools and caches
 # tools downloaded by the playbooks (Cilium CLI), see cluster/network/cilium/verify-cilium.yml
 .bin/

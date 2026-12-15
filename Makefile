@@ -29,6 +29,16 @@ $(error profile $(PROFILE) (PROFILE or the file profile): profiles/$(PROFILE).ya
 endif
 override ANSIBLE_ARGS := -e profile=$(PROFILE) $(ANSIBLE_ARGS)
 endif
+# record of versions of an earlier installation (versions/<cluster_name>.yaml, written by cluster/record-versions.yml) as
+# input, its variables take precedence over vars.yaml and the profile, e.g.:
+#   make install-cluster VERSIONS=versions/on-prem-a.yaml
+VERSIONS ?=
+ifneq ($(VERSIONS),)
+ifeq ($(wildcard $(VERSIONS)),)
+$(error VERSIONS=$(VERSIONS) does not exist)
+endif
+override ANSIBLE_ARGS := -e @$(VERSIONS) $(ANSIBLE_ARGS)
+endif
 # active profile: PROFILE, the file profile or profile in vars.yaml
 ACTIVE_PROFILE := $(or $(PROFILE),$(shell sed -n 's/^profile:[[:space:]]*["'"'"']\{0,1\}\([a-zA-Z0-9_-]*\).*/\1/p' vars.yaml))
 
@@ -96,6 +106,10 @@ install-dns: ## Install the DNS servers
 .PHONY: install-cluster
 install-cluster: ## Install the cluster (including the pod network)
 	$(ANSIBLE_PLAYBOOK) install-cluster.yml $(ANSIBLE_ARGS)
+
+.PHONY: record-versions
+record-versions: ## Write the versions that run in the cluster to versions/<cluster_name>.yaml (also the last step of the install and upgrade)
+	$(ANSIBLE_PLAYBOOK) cluster/record-versions.yml $(ANSIBLE_ARGS)
 
 .PHONY: uninstall-cluster
 uninstall-cluster: ## DESTRUCTIVE: uninstall Kubernetes from the nodes, VMs are kept (CONFIRM=yes skips the prompt)

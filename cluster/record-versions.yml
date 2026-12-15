@@ -1,0 +1,199 @@
+---
+# Record of the versions that the installation resolved ("latest" where nothing is pinned), see Readme.md (Record of Versions).
+# Writes versions/<cluster_name>.yaml on the lab host (not in git) and the ConfigMap kube-system/installed-versions.
+# The variables at the top level have the names of vars.yaml and the profiles, so that a later installation can repeat
+# them: make install-cluster VERSIONS=versions/<cluster_name>.yaml
+# The block resolved is information only: packages are not fixed (the Fedora repositories only keep the newest build),
+# the commits and images show what ran.
+# Last step of cluster/install.yml and cluster/upgrade-to-latest.yml, alone: make record-versions
+- name: Collect the versions of the nodes
+  hosts: masters:workers
+  gather_subset: [min]
+  vars:
+    # packages that kubeha installs for Kubernetes (the names contain the minor version, e.g. cri-o1.37)
+    recorded_packages:
+      - 'kubernetes[0-9.]*(-kubeadm|-client)?'
+      - 'cri-o[0-9.]*'
+      - 'cri-tools[0-9.]*'
+      - crun
+      - containernetworking-plugins
+      - conntrack-tools
+      - haproxy
+      - keepalived
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+        manager: rpm
+    - name: Keep the packages of Kubernetes
+      ansible.builtin.set_fact:
+        recorded_node_packages: >-
+          {%- set result = {} -%}
+          {%- for name, builds in ansible_facts.packages.items() if name is match('^(' ~ recorded_packages | join('|') ~ ')$') -%}
+          {%-   set _ = result.update({name: builds | map(attribute='version') | zip(builds | map(attribute='release'))
+                                              | map('join', '-') | join(', ')}) -%}
+          {%- endfor -%}
+          {{ result }}
+
+- name: Collect the versions of the cluster
+  hosts: masters[0]
+  gather_facts: false
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+    - name: Get the version of the API server
+      ansible.builtin.command:
+        cmd: kubectl version -o json
+      register: cluster_version
+      changed_when: false
+      check_mode: false
+    - name: Get the pods of the cluster
+      ansible.builtin.command:
+        cmd: kubectl get pods --all-namespaces -o json
+      register: cluster_pods
+      changed_when: false
+      check_mode: false
+    - name: Get the Argo CD applications
+      ansible.builtin.command:
+        cmd: kubectl -n argocd get applications.argoproj.io -o json --ignore-not-found
+      register: cluster_applications
+      changed_when: false
+      check_mode: false
+      failed_when: false
+
+- name: Write the record of versions
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../vars.yaml
+    - "../profiles/{{ profile }}.yaml"
+  vars:
+    versions_file: "{{ playbook_dir }}/../versions/{{ cluster_name }}.yaml"
+    # auth/kubeconfig, during cluster/install.yml its temporary copy (set there with set_fact, which takes precedence)
+    lab_kubeconfig: "{{ playbook_dir }}/../auth/kubeconfig"
+    first_master: "{{ groups['masters'][0] }}"
+    nodes: "{{ groups['masters'] + groups['workers'] }}"
+    # every image that runs in the cluster with the digest that CRI-O pulled (imageID), sorted and without duplicates
+    images: >-
+      {%- set result = [] -%}
+      {%- for pod in (hostvars[first_master].cluster_pods.stdout | from_json)['items'] -%}
+      {%-   for status in pod.status.containerStatuses | default([]) + pod.status.initContainerStatuses | default([]) -%}
+      {%-     if status.imageID | default('') | length > 0 -%}
+      {%-       set _ = result.append(status.image ~ (' ' ~ status.imageID if status.image != status.imageID else '')) -%}
+      {%-     endif -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ result | unique | sort }}
+    # one value when all nodes have the same, otherwise the value of every node
+    packages: >-
+      {%- set result = {} -%}
+      {%- set names = nodes | map('extract', hostvars, 'recorded_node_packages') | map('list') | flatten | unique | sort -%}
+      {%- for name in names -%}
+      {%-   set per_node = {} -%}
+      {%-   for node in nodes if name in hostvars[node].recorded_node_packages -%}
+      {%-     set _ = per_node.update({node: hostvars[node].recorded_node_packages[name]}) -%}
+      {%-   endfor -%}
+      {%-   set _ = result.update({name: (per_node.values() | first) if per_node.values() | unique | length == 1 else per_node}) -%}
+      {%- endfor -%}
+      {{ result }}
+    kernels: "{{ nodes | map('extract', hostvars, ['ansible_facts', 'kernel']) | unique }}"
+    fedora: "{{ nodes | map('extract', hostvars, ['ansible_facts', 'distribution_version']) | unique }}"
+    applications: >-
+      {%- set result = {} -%}
+      {%- if hostvars[first_master].cluster_applications.rc == 0 and hostvars[first_master].cluster_applications.stdout | length > 0 -%}
+      {%-   for app in (hostvars[first_master].cluster_applications.stdout | from_json)['items'] -%}
+      {%-     set _ = result.update({app.metadata.name: {
+                'repository': app.spec.source.repoURL | default(''),
+                'revision': app.spec.source.targetRevision | default(''),
+                'commit': app.status.sync.revision | default(''),
+                'status': app.status.sync.status | default('') ~ '/' ~ app.status.health.status | default('')}}) -%}
+      {%-   endfor -%}
+      {%- endif -%}
+      {{ result }}
+    # Helm releases (Cilium, Argo CD) and their charts, e.g. cilium: cilium-1.20.5
+    releases: "{{ helm_releases.stdout | default('[]', true) | from_json | items2dict(key_name='name', value_name='chart') }}"
+    flannel_image: "{{ images | select('search', '/flannel:v') | first | default('') }}"
+    # the variables that a later installation takes as input (names of vars.yaml and the profiles)
+    inputs: >-
+      {{ {'k8s_install_minor_version': k8s_install_minor_version}
+         | combine({'cilium_version': releases.cilium | regex_replace('^cilium-', '')} if 'cilium' in releases else {})
+         | combine({'argocd_chart_version': releases.argocd | regex_replace('^argo-cd-', '')} if 'argocd' in releases else {})
+         | combine({'flannel_version': flannel_image | regex_search(':(v[^ @]+)', '\1') | first} if flannel_image else {}) }}
+  environment:
+    KUBECONFIG: "{{ lab_kubeconfig }}"
+  tasks:
+    # Helm is only used (and required by make validate) with Cilium
+    - name: List the Helm releases
+      ansible.builtin.command:
+        cmd: helm list --all-namespaces -o json
+      register: helm_releases
+      changed_when: false
+      check_mode: false
+      when: cni_plugin == 'cilium'
+    - name: Get the commit of the working copy  # noqa: command-instead-of-module
+      ansible.builtin.command:
+        cmd: git -C {{ playbook_dir }}/.. rev-parse HEAD
+      register: kubeha_commit
+      changed_when: false
+      check_mode: false
+    - name: Check the working copy for changes  # noqa: command-instead-of-module
+      ansible.builtin.command:
+        cmd: git -C {{ playbook_dir }}/.. status --porcelain --untracked-files=no
+      register: kubeha_changes
+      changed_when: false
+      check_mode: false
+    - name: Get the time of the record
+      ansible.builtin.command:
+        cmd: date -u +%Y-%m-%dT%H:%M:%SZ
+      register: record_time
+      changed_when: false
+      check_mode: false
+    - name: Create the directory versions
+      ansible.builtin.file:
+        path: "{{ versions_file | dirname }}"
+        state: directory
+        mode: "0755"
+    - name: Compose the record of versions
+      vars:
+        resolved:
+          profile: "{{ profile }}"
+          kubeha_commit: "{{ kubeha_commit.stdout }}"
+          kubeha_uncommitted_changes: "{{ kubeha_changes.stdout | length > 0 }}"
+          fedora: "{{ fedora | first if fedora | length == 1 else fedora }}"
+          kernel: "{{ kernels | first if kernels | length == 1 else kernels }}"
+          kubernetes: "{{ (hostvars[first_master].cluster_version.stdout | from_json).serverVersion.gitVersion }}"
+          charts: "{{ releases }}"
+          applications: "{{ applications }}"
+          packages: "{{ packages }}"
+          images: "{{ images }}"
+      ansible.builtin.set_fact:
+        versions_record: |
+          # written by cluster/record-versions.yml, {{ cluster_name }}, {{ record_time.stdout }}
+          # input for a later installation: make install-cluster VERSIONS=versions/{{ cluster_name }}.yaml
+          # (the variables at the top level, the block resolved is information only)
+          {{ inputs | to_nice_yaml(indent=2, sort_keys=false) }}
+          {{- {'resolved': resolved} | to_nice_yaml(indent=2, sort_keys=false, width=200) }}
+    - name: Write the record to versions/ on the lab host
+      ansible.builtin.copy:
+        dest: "{{ versions_file }}"
+        mode: "0644"
+        content: "{{ versions_record }}"
+    # the same record in the cluster, so that it can be read without the working copy that installed it:
+    # kubectl -n kube-system get configmap installed-versions -o jsonpath='{.data.versions\.yaml}'
+    # kubectl runs on the first master, which works with every profile and before the lab host resolves the API name
+    - name: Store the record in the ConfigMap installed-versions (namespace kube-system)
+      delegate_to: "{{ first_master }}"
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      ansible.builtin.command:
+        cmd: kubectl apply -f -
+        stdin: >-
+          {{ {'apiVersion': 'v1', 'kind': 'ConfigMap',
+              'metadata': {'name': 'installed-versions', 'namespace': 'kube-system',
+                           'labels': {'app.kubernetes.io/managed-by': 'kubeha'},
+                           'annotations': {'kubeha.knet/recorded-at': record_time.stdout}},
+              'data': {'versions.yaml': versions_record}} | to_json }}
+      register: versions_configmap
+      changed_when: "'unchanged' not in versions_configmap.stdout"
+    - name: Show the record of versions
+      ansible.builtin.debug:
+        msg: "versions/{{ cluster_name }}.yaml and the ConfigMap kube-system/installed-versions: {{ inputs }}"

@@ -47,6 +47,9 @@
 # GitOps after the pod network, picked according to the gitops_enabled variable of the profile
 - name: Install Argo CD
   import_playbook: gitops/install-argocd.yml
+# last step: the versions that the installation resolved, versions/<cluster_name>.yaml
+- name: Record the versions
+  import_playbook: record-versions.yml
 - name: Delete the temporary kubeconfig of the lab host
   hosts: localhost
   gather_facts: false

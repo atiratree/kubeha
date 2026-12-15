@@ -142,3 +142,6 @@
 # argocd_chart_version in ../profiles/advanced.yaml ("latest" upgrades to the newest release)
 - name: Upgrade Argo CD
   import_playbook: gitops/install-argocd.yml
+# last step: the versions that the upgrade resolved, versions/<cluster_name>.yaml
+- name: Record the versions
+  import_playbook: record-versions.yml
