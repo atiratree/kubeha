@@ -62,4 +62,8 @@ spec:
       namespace: "!default"
     - server: "*"
       namespace: "!argocd"
-  clusterResourceWhitelist: []
+  # only the namespace of the application, which the ApplicationSet creates (CreateNamespace=true). Argo CD checks it
+  # like any cluster-scoped object, without it the sync is refused
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace

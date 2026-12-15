@@ -52,7 +52,7 @@ gitops/
 | Content | network configuration, later Istio, gateways, storage, monitoring, policies | deployments of applications |
 | Repository | kubeha (`gitops_repo_url`), directory `gitops/` | a separate repository (`workloads_repo_url`) |
 | May deploy into | every namespace | every namespace except the platform namespaces (`kube-system`, `kube-public`, `kube-node-lease`, `default`, `argocd`) |
-| Cluster-scoped objects | all | none |
+| Cluster-scoped objects | all | only `Namespace`, for the namespace of the application (`CreateNamespace=true`) |
 | Applications created by | files in `gitops/clusters/<cluster_name>` | the `workloads` ApplicationSet (one per directory of the repository) |
 
 The `default` project permits nothing, an application without a project is refused. A component that adds a platform namespace (e.g. `istio-system`) adds it to the `workloads` project.
