@@ -1,11 +1,42 @@
+# A leading / only matches in the top directory: used where the name is common enough to appear elsewhere.
+
+# ---- local configuration of the lab
+# inventory, copied from hosts.example (Readme). Generated inventories of other clusters (e.g. hosts.aws-a) too
+/hosts
+/hosts.*
+!/hosts.example
+# local profile of the make targets, see Makefile
+profile
+# values of an installation (domain, mail address) and the encrypted secrets, kept out of the public repository
+local.yaml
+secrets/
+.sops.yaml
+
+# ---- credentials and state written by the playbooks
+# ssh keys, kubeconfig, VRRP password, Argo CD admin password, workloads repository token
+/auth/
+# never commit a private key, wherever it is
 **/id_rsa
 **/id_rsa.pub
-auth
-hosts
-.idea
-.tmp/
-docs/scaleup-multicluster/
-# local profile of the make targets, see Makefile
-/profile
+**/id_ed25519
+**/id_ed25519.pub
+
+# ---- downloaded tools and caches
 # tools downloaded by the playbooks (Cilium CLI), see cluster/network/cilium/verify-cilium.yml
 .bin/
+# collections and roles installed by ansible-lint
+.ansible/
+*.retry
+__pycache__/
+
+# ---- drafts and scratch files
+# drafts of the advanced path, not published yet
+docs/scaleup-multicluster/
+.tmp/
+
+# ---- editors and tools
+.idea/
+.vscode/
+*.swp
+*~
+.claude/settings.local.json

@@ -1,6 +1,6 @@
 # Pod Network
 
-Pods get their IP addresses and cross-node connectivity from a CNI plugin selected by `cni_plugin` in the profile of the cluster (`profile` in [vars.yaml](../vars.yaml): [profiles/basic.yaml](../profiles/basic.yaml) or [profiles/advanced.yaml](../profiles/advanced.yaml)), the default, or [profiles/advanced.yaml](../profiles/advanced.yaml) with `PROFILE=advanced`), installed at the end of [cluster/install.yml](../cluster/install.yml):
+Pods get their IP addresses and cross-node connectivity from a CNI plugin selected by `cni_plugin` in the profile of the cluster (`profile` in [vars.yaml](../vars.yaml): [profiles/basic.yaml](../profiles/basic.yaml), the default, or [profiles/advanced.yaml](../profiles/advanced.yaml), for the make targets also the file `profile` or `PROFILE=<name>`), installed at the end of [cluster/install.yml](../cluster/install.yml):
 
 - `flannel` (default): [Flannel](https://github.com/flannel-io/flannel) with kube-proxy, see below.
 - `cilium`: [Cilium](https://cilium.io) with the kube-proxy replacement, see [Cilium](#cilium). `profiles/advanced.yaml` selects it (`profile: advanced` in `vars.yaml`).
