@@ -120,11 +120,6 @@ install-cilium-lb: ## [advanced] Apply the LoadBalancer address pool and ARP ann
 	$(call require_profile,advanced)
 	$(ANSIBLE_PLAYBOOK) cluster/network/cilium/install-cilium-lb.yml $(ANSIBLE_ARGS)
 
-.PHONY: verify-cilium
-verify-cilium: ## [advanced] Run the Cilium connectivity tests
-	$(call require_profile,advanced)
-	$(ANSIBLE_PLAYBOOK) cluster/network/cilium/verify-cilium.yml $(ANSIBLE_ARGS)
-
 .PHONY: install-argocd
 install-argocd: ## [advanced] Install/upgrade Argo CD, its root application and the workloads repository credential
 	$(call require_profile,advanced)
@@ -135,9 +130,38 @@ argocd-ui: ## [advanced] Forward the Argo CD UI to https://localhost:8080 (user 
 	$(call require_profile,advanced)
 	KUBECONFIG=auth/kubeconfig kubectl -n argocd port-forward service/argocd-server 8080:443
 
+##@ Testing
+
+# The test scripts use kubectl with KUBECONFIG, by default auth/kubeconfig of this repository (an exported KUBECONFIG
+# takes precedence). The failover tests shut down VMs one at a time and start them again.
+TEST_TARGETS := verify-pod-network check-control-plane test-master-failover test-dns-failover test-lb-failover
+$(TEST_TARGETS): export KUBECONFIG ?= $(CURDIR)/auth/kubeconfig
+
 .PHONY: verify-pod-network
-verify-pod-network: ## Verify the pod network with kubectl
+verify-pod-network: ## Verify the pod network: a pod on every node, pod addresses, CNI configuration and routes
 	scripts/verify-pod-network.sh
+
+.PHONY: verify-cilium
+verify-cilium: ## [advanced] Run the Cilium connectivity tests (several minutes)
+	$(call require_profile,advanced)
+	$(ANSIBLE_PLAYBOOK) cluster/network/cilium/verify-cilium.yml $(ANSIBLE_ARGS)
+
+.PHONY: check-control-plane
+check-control-plane: ## Show the state of the control plane, read-only (SINCE=<RFC3339 time> adds the controller manager leader log)
+	scripts/tests/check-control-plane.sh $(if $(SINCE),--since $(SINCE))
+
+.PHONY: test-master-failover
+test-master-failover: ## Shut down one master VM at a time and check the control plane and the pod network (MASTERS=<VMs>, default all)
+	scripts/tests/test-master-failover.sh $(MASTERS)
+
+.PHONY: test-dns-failover
+test-dns-failover: ## Shut down one DNS server VM at a time and check name resolution (DNS_SERVERS=<VMs>, default all)
+	scripts/tests/test-dns-failover.sh $(DNS_SERVERS)
+
+.PHONY: test-lb-failover
+test-lb-failover: ## [advanced] Shut down the node that announces a LoadBalancer address and measure the failover
+	$(call require_profile,advanced)
+	scripts/tests/test-lb-failover.sh
 
 ##@ Upgrades
 
@@ -186,7 +210,7 @@ lint: ## Lint the playbooks and YAML files with ansible-lint (install it first, 
 .PHONY: help
 help: ## Show this help
 	@awk -v profile="$(ACTIVE_PROFILE)" 'BEGIN {FS = ":.*## *"; \
-			printf "Usage: make \033[36m<target>\033[0m [ANSIBLE_ARGS=...] [VMS=...] [PROFILE=...]\n"; \
+			printf "Usage: make \033[36m<target>\033[0m [ANSIBLE_ARGS=...] [PROFILE=...] [VMS=...] [SINCE=...] [MASTERS=...] [DNS_SERVERS=...]\n"; \
 			printf "Active profile: \033[1m%s\033[0m (precedence: PROFILE, the file profile, profile in vars.yaml).\n", profile; \
 			printf "Targets marked [basic] or [advanced] need that profile, the others work with every profile.\n"} \
 		/^[a-zA-Z0-9_-]+:.*##/ { desc = $$2; tag = ""; \

@@ -30,9 +30,10 @@ $\color{RedOrange}{Tested\ with\ Fedora\ 45\ guest\ VMs.}$
 12. Install the cluster: `make install-cluster`. This also installs the pod network (see [Pod Network](docs/pod-network.md)) and, with the advanced profile, Argo CD (see [GitOps](docs/gitops.md): the revision in `gitops_revision` must be pushed).
 13. Either add `dns` group IPs from the `./hosts` file as your DNS server, or add the following entry to your hosts file: `echo '192.168.150.2 api-kube.kubeha.knet' >> /etc/hosts`
 14. Add the cluster kubeconfig to your `~/.bashrc` (run in the repository directory) and reload it: `echo "export KUBECONFIG=$(pwd)/auth/kubeconfig" >> ~/.bashrc && source ~/.bashrc`
-15. Run the tests, they use `kubectl` with the `KUBECONFIG` from the previous step:
-    - Verify the pod network with `make verify-pod-network`.
-    - Optionally test the failover of the master nodes with `scripts/tests/test-master-failover.sh` (shuts down one master VM at a time).
+15. Run the tests (the Testing section of `make help`), they use `kubectl` with the `KUBECONFIG` from the previous step (default: `auth/kubeconfig`):
+    - Verify the pod network with `make verify-pod-network`, and with the advanced profile `make verify-cilium`.
+    - Check the control plane with `make check-control-plane` (read-only).
+    - Optionally test the failovers, they shut down one VM at a time and start it again: `make test-master-failover`, `make test-dns-failover` and with the advanced profile `make test-lb-failover`.
 16. Manage the cluster with `make start-cluster`, `make shutdown-cluster` and the other targets listed by `make help`.
 
 # Upgrading the Cluster
