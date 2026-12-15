@@ -30,7 +30,7 @@ The pod network range cannot be changed in an existing cluster. To change it, re
 
 ## Cilium
 
-[cluster/network/cilium/install-cilium.yml](../cluster/network/cilium/install-cilium.yml) installs Cilium with Helm (chart `oci://quay.io/cilium/charts/cilium`, the Fedora `helm` package on the first master)
+[cluster/network/cilium/install-cilium.yml](../cluster/network/cilium/install-cilium.yml) installs Cilium with Helm (chart `oci://quay.io/cilium/charts/cilium`) from the lab host
 with the values of [cluster/network/cilium/templates/cilium-values.yaml.j2](../cluster/network/cilium/templates/cilium-values.yaml.j2).
 Its variables (`cilium_*`) are only in [profiles/advanced.yaml](../profiles/advanced.yaml) (`profile: advanced` in `vars.yaml`), `make validate` fails when `cni_plugin` is `cilium` without them.
 
@@ -42,7 +42,9 @@ Its variables (`cilium_*`) are only in [profiles/advanced.yaml](../profiles/adva
 - **Cluster name and ID** (`cluster_name`, `cilium_cluster_id`): only used by Cluster Mesh, but set now, because changing them on a running cluster is disruptive.
 - `cilium_version` is pinned (`1.20.5`), because Cilium is the dataplane of the whole cluster and its minor versions come with [upgrade notes](https://docs.cilium.io/en/stable/operations/upgrade/). `latest` installs the newest release, the playbook resolves it and installs that version.
 - After the first installation CRI-O is restarted on every node, as the [Cilium documentation](https://docs.cilium.io/en/stable/network/kubernetes/configuration/#crio) asks for.
-- The [Cilium CLI](https://github.com/cilium/cilium-cli) (`cilium_cli_version`, checksum verified) is installed on the first master for `cilium status` and `cilium connectivity test`. It does not install or upgrade Cilium, the Helm release is managed by the playbook.
+- **Lab host, not the nodes**: Helm and kubectl run on the lab host, so the nodes only get what they need to run Kubernetes. `helm` and `kubectl` must be installed there (`sudo dnf install helm`, `make validate` checks both). The values are rendered in memory, no file is left behind.
+  They use `auth/kubeconfig`. During `make install-cluster` the lab host may not resolve `api-kube.kubeha.knet` yet, so [cluster/install.yml](../cluster/install.yml) gives them a temporary copy (`auth/kubeconfig-install.tmp`) that connects to the address of the API server VIP (in the API server certificate) and deletes it at the end. `auth/kubeconfig` stays as kubeadm wrote it.
+- The [Cilium CLI](https://github.com/cilium/cilium-cli) (`cilium_cli_version`, checksum verified) is downloaded by `make verify-cilium` to `.bin/` of the working copy (not in git) for `cilium status` and `cilium connectivity test`. It does not install or upgrade Cilium, the Helm release is managed by the playbook.
 - **Kernel**: Cilium (up to at least 1.20.5) cannot load its eBPF programs on kernels built with `CONFIG_DEBUG_INFO_BTF_INLINE` (Linux 7.4, the Fedora rawhide kernels): the agents report `load BTF for kmod vmlinux.inline: invalid module name` and no pod gets a network ([cilium/ebpf#2152](https://github.com/cilium/ebpf/issues/2152)).
   The advanced profile pins the nodes to a Fedora 45 kernel (`node_kernel_version`, [cluster/configure-kernel.yml](../cluster/configure-kernel.yml)), installed and booted during `make install-cluster`. Remove the pin once a Cilium release contains the fix; the nodes boot the newest kernel again after `grubby --set-default` of it, or after new VMs.
 

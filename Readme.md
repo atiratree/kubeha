@@ -24,15 +24,16 @@ $\color{RedOrange}{Tested\ with\ Fedora\ 45\ guest\ VMs.}$
 6. Insert the VM names into the `hosts` file.
 7. Start all the VMs and fill in their generated IP addresses into the `hosts` file with `make update-hosts`
 8. Optionally regenerate ssh host keys in all the VMs: `make regenerate-host-keys`. Then remove the stale entries from `~/.ssh/known_hosts` (`ssh-keygen -R ${VM_IP}`) and run the next command with `ANSIBLE_HOST_KEY_CHECKING=False` (e.g. `make install-dns ANSIBLE_HOST_KEY_CHECKING=False`) to add the new host keys and avoid `Host key verification failed.`
-9. Inspect vars.yaml (variables of all clusters, e.g. `k8s_install_minor_version`, and `profile`, the profile of the cluster: `basic` with Flannel or `advanced` with Cilium) and the selected profile in `profiles/` for any customization and check them together with the `hosts` file: `make validate`. The install and upgrade playbooks also run these checks first.
-10. Install the DNS servers: `make install-dns`
-11. Install the cluster: `make install-cluster`. This also installs the pod network (see [Pod Network](docs/pod-network.md)).
-12. Either add `dns` group IPs from the `./hosts` file as your DNS server, or add the following entry to your hosts file: `echo '192.168.150.2 api-kube.kubeha.knet' >> /etc/hosts`
-13. Add the cluster kubeconfig to your `~/.bashrc` (run in the repository directory) and reload it: `echo "export KUBECONFIG=$(pwd)/auth/kubeconfig" >> ~/.bashrc && source ~/.bashrc`
-14. Run the tests, they use `kubectl` with the `KUBECONFIG` from the previous step:
+9. For the advanced profile (Cilium) install Helm on the lab host: `sudo dnf install helm`. The Cilium playbooks run Helm and `kubectl` there, not on the nodes.
+10. Inspect vars.yaml (variables of all clusters, e.g. `k8s_install_minor_version`, and `profile`, the profile of the cluster: `basic` with Flannel or `advanced` with Cilium) and the selected profile in `profiles/` for any customization and check them together with the `hosts` file: `make validate`. The install and upgrade playbooks also run these checks first.
+11. Install the DNS servers: `make install-dns`
+12. Install the cluster: `make install-cluster`. This also installs the pod network (see [Pod Network](docs/pod-network.md)).
+13. Either add `dns` group IPs from the `./hosts` file as your DNS server, or add the following entry to your hosts file: `echo '192.168.150.2 api-kube.kubeha.knet' >> /etc/hosts`
+14. Add the cluster kubeconfig to your `~/.bashrc` (run in the repository directory) and reload it: `echo "export KUBECONFIG=$(pwd)/auth/kubeconfig" >> ~/.bashrc && source ~/.bashrc`
+15. Run the tests, they use `kubectl` with the `KUBECONFIG` from the previous step:
     - Verify the pod network with `make verify-pod-network`.
     - Optionally test the failover of the master nodes with `scripts/tests/test-master-failover.sh` (shuts down one master VM at a time).
-15. Manage the cluster with `make start-cluster`, `make shutdown-cluster` and the other targets listed by `make help`.
+16. Manage the cluster with `make start-cluster`, `make shutdown-cluster` and the other targets listed by `make help`.
 
 # Upgrading the Cluster
 

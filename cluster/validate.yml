@@ -118,6 +118,22 @@
               cni_plugin is cilium, but {{ cilium_vars_missing | join(', ') }} not defined:
               use the advanced profile (profile: advanced in vars.yaml, make <target> PROFILE=advanced)
             quiet: true
+        # Helm and kubectl run on the lab host (cluster/network/cilium), not on the nodes
+        - name: Find helm and kubectl on the lab host
+          ansible.builtin.command:
+            cmd: "sh -c 'command -v {{ item }}'"
+          register: lab_host_tools
+          changed_when: false
+          failed_when: false
+          check_mode: false
+          loop: [helm, kubectl]
+        - name: Check that helm and kubectl are installed on the lab host
+          ansible.builtin.assert:
+            that: lab_host_tools.results | rejectattr('rc', 'equalto', 0) | list | length == 0
+            fail_msg: >-
+              cni_plugin cilium needs {{ lab_host_tools.results | rejectattr('rc', 'equalto', 0) | map(attribute='item') | join(' and ') }}
+              on the lab host (helm: sudo dnf install helm, kubectl: the kubernetes-client package of the Kubernetes version of the cluster)
+            quiet: true
         - name: Check the Cilium versions
           ansible.builtin.assert:
             that:

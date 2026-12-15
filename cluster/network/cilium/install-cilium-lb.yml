@@ -4,15 +4,20 @@
 # by Argo CD from Git later, which then takes them over. Objects removed from the files are not deleted here.
 # https://docs.cilium.io/en/stable/network/lb-ipam/
 # https://docs.cilium.io/en/stable/network/l2-announcements/
+# kubectl runs on the lab host with auth/kubeconfig (during cluster/install.yml its temporary copy) and applies the files
+# of the working copy.
 - name: Install the LoadBalancer addresses (Cilium)
-  hosts: masters[0]
+  hosts: localhost
+  gather_facts: false
   vars_files:
     - ../../../vars.yaml
     - "../../../profiles/{{ profile }}.yaml"
   vars:
-    cilium_lb_dir: /root/kubeha-gitops/cilium-lb
+    cilium_lb_dir: "{{ playbook_dir }}/../../../gitops/platform/cilium-lb"
+    # auth/kubeconfig, during cluster/install.yml its temporary copy (set there with set_fact, which takes precedence)
+    lab_kubeconfig: "{{ playbook_dir }}/../../../auth/kubeconfig"
   environment:
-    KUBECONFIG: /etc/kubernetes/admin.conf
+    KUBECONFIG: "{{ lab_kubeconfig }}"
   tasks:
     - name: Install the LoadBalancer addresses
       when: cni_plugin == 'cilium' and cilium_l2_announcements
@@ -24,13 +29,6 @@
               kubectl wait --for condition=established --timeout=5m
               crd/ciliumloadbalancerippools.cilium.io crd/ciliuml2announcementpolicies.cilium.io
           changed_when: false
-        # the overlay refers to the base, so the whole directory is copied
-        - name: Copy gitops/platform/cilium-lb
-          ansible.builtin.copy:
-            src: ../../../gitops/platform/cilium-lb/
-            dest: "{{ cilium_lb_dir }}/"
-            mode: "0644"
-            directory_mode: "0755"
         - name: Apply the address pool and the announcement policy of {{ cluster_name }}
           ansible.builtin.command:
             cmd: "kubectl apply -k {{ cilium_lb_dir }}/overlays/{{ cluster_name }}"
@@ -41,6 +39,7 @@
             cmd: kubectl get ciliumloadbalancerippools.cilium.io -o jsonpath='{.items[*].status.conditions[?(@.type=="cilium.io/PoolConflict")].status}'
           register: pool_conflict
           changed_when: false
+          check_mode: false
           until: pool_conflict.stdout | length > 0
           retries: 30
           delay: 2

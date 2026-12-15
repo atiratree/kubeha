@@ -1,29 +1,73 @@
 ---
-# Runs the connectivity tests of Cilium (cilium connectivity test) on the first master, see docs/pod-network.md.
-# They create their own namespaces (cilium-test-*), which are deleted afterwards. Takes several minutes.
+# Runs the connectivity tests of Cilium (cilium connectivity test) from the lab host, see docs/pod-network.md.
+# The Cilium CLI (cilium_cli_version, checksum verified) is downloaded to .bin/ of the working copy (not in git),
+# it is not installed on the nodes. The tests create their own namespaces (cilium-test-*), which are deleted afterwards.
+# Takes several minutes.
 # https://docs.cilium.io/en/stable/installation/k8s-install-helm/#validate-the-installation
+# https://docs.cilium.io/en/stable/installation/cli-download/
 - name: Verify Cilium (cilium connectivity test)
-  hosts: masters[0]
+  hosts: localhost
+  gather_facts: false
   vars_files:
     - ../../../vars.yaml
     - "../../../profiles/{{ profile }}.yaml"
+  vars:
+    bin_dir: "{{ (playbook_dir ~ '/../../../.bin') | realpath }}"
+    cilium_cli: "{{ bin_dir }}/cilium"
+    # auth/kubeconfig, during cluster/install.yml its temporary copy (set there with set_fact, which takes precedence)
+    lab_kubeconfig: "{{ playbook_dir }}/../../../auth/kubeconfig"
   environment:
-    KUBECONFIG: /etc/kubernetes/admin.conf
+    KUBECONFIG: "{{ lab_kubeconfig }}"
   tasks:
     - name: Check that the pod network plugin is Cilium
       ansible.builtin.assert:
         that: cni_plugin == 'cilium'
         fail_msg: "cni_plugin is {{ cni_plugin }}, the Cilium tests need cni_plugin: cilium (profile: advanced in vars.yaml)"
         quiet: true
+    - name: Resolve the latest Cilium CLI release
+      ansible.builtin.uri:
+        url: https://raw.githubusercontent.com/cilium/cilium-cli/main/stable.txt
+        return_content: true
+      register: cilium_cli_stable
+      check_mode: false
+      when: cilium_cli_version == 'latest'
+    - name: Set the Cilium CLI release
+      ansible.builtin.set_fact:
+        cilium_cli_release: "{{ cilium_cli_stable.content | trim if cilium_cli_version == 'latest' else cilium_cli_version }}"
+    - name: Create the directory of the downloaded tools
+      ansible.builtin.file:
+        path: "{{ bin_dir }}"
+        state: directory
+        mode: "0755"
+    - name: Download the Cilium CLI, checksum verified, {{ cilium_cli_release | default(cilium_cli_version | default('')) }}
+      vars:
+        cilium_cli_url: "https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_release }}/cilium-linux-amd64.tar.gz"
+      ansible.builtin.get_url:
+        url: "{{ cilium_cli_url }}"
+        checksum: "sha256:{{ cilium_cli_url }}.sha256sum"
+        dest: "{{ bin_dir }}/cilium-cli-{{ cilium_cli_release }}-linux-amd64.tar.gz"
+        mode: "0644"
+      register: cilium_cli_download
+    # unarchive compares the file with the extracted one, it is only replaced when it differs
+    - name: Extract the Cilium CLI
+      ansible.builtin.unarchive:
+        src: "{{ cilium_cli_download.dest }}"
+        dest: "{{ bin_dir }}"
+        include:
+          - cilium
     - name: Run the tests
       block:
         - name: Wait until Cilium is ready (cilium status)
           ansible.builtin.command:
-            cmd: cilium status --wait --wait-duration 5m
+            cmd: "{{ cilium_cli }} status --wait --wait-duration 5m"
+          register: cilium_status
           changed_when: false
+        - name: Show the Cilium status
+          ansible.builtin.debug:
+            var: cilium_status.stdout_lines
         - name: Run cilium connectivity test
           ansible.builtin.command:
-            cmd: cilium connectivity test
+            cmd: "{{ cilium_cli }} connectivity test"
           register: connectivity_test
           changed_when: false
       always:
