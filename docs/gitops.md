@@ -78,6 +78,8 @@ base/                           # optional: manifests shared by the clusters
 
 The repository contains only manifests, no `Application` objects, so it cannot choose its own project. With an empty `workloads_repo_url` the root application leaves the ApplicationSet out and the `workloads` project permits no source.
 
+**Failed sync**: after the retries of a failed automatic sync, Argo CD only syncs the application again at a new revision of the workloads repository. A fix elsewhere (e.g. in the projects) needs a manual sync: *Sync* in the UI, or `kubectl -n argocd patch application workload-<namespace> --type merge -p '{"operation":{"sync":{"syncOptions":["CreateNamespace=true"]}}}'`.
+
 **Private repository**: Argo CD reads it over HTTPS with a fine-grained personal access token.
 
 1. GitHub, Settings → Developer settings → Fine-grained tokens: repository access only to the workloads repository, permission *Contents: Read-only*, an expiry date.
