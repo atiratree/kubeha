@@ -1,6 +1,6 @@
 ---
 # The workers answer ARP requests for the addresses of LoadBalancer services on their main network interface.
-# For each service one node holds a lease (cilium-l2announce-<namespace>-<service> in kube-system) and answers,
+# For each service one node holds a lease (cilium-l2announce-<namespace>.<service> in kube-system) and answers,
 # another node takes over 10 to 20 s after it fails (lease duration 15 s, renew deadline 5 s, retry period 2 s).
 # Not supported: externalTrafficPolicy: Local (the announcing node can be a node without a backend).
 apiVersion: cilium.io/v2alpha1

@@ -2,7 +2,7 @@
 # Tests the failover of a LoadBalancer address (Cilium LB IPAM and L2 announcements):
 #   1. creates a Deployment (one pod per worker if possible) and a LoadBalancer service, waits for its address
 #   2. requests the address from this host (the libvirt host, in the network of the nodes)
-#   3. shuts down the VM of the node that announces the address (holder of the lease cilium-l2announce-<namespace>-<service>)
+#   3. shuts down the VM of the node that announces the address (holder of the lease cilium-l2announce-<namespace>.<service>)
 #   4. requests the address every second until it answers again, and checks that another node holds the lease
 #   5. starts the VM again and waits until the node and all its pods are Ready
 #
@@ -47,7 +47,7 @@ request() {
 
 # prints the node that announces the address of the service
 lease_holder() {
-  kubectl -n kube-system get lease "cilium-l2announce-${NAMESPACE}-${SERVICE}" -o jsonpath='{.spec.holderIdentity}' 2>/dev/null
+  kubectl -n kube-system get lease "cilium-l2announce-${NAMESPACE}.${SERVICE}" -o jsonpath='{.spec.holderIdentity}' 2>/dev/null
 }
 
 if [[ "$SHUTDOWN" != "shutdown" && "$SHUTDOWN" != "destroy" ]]; then
@@ -139,7 +139,7 @@ log "${address} answered by pod on $(request "$address")"
 
 holder=$(lease_holder)
 if [[ -z "$holder" ]]; then
-  fail "no node holds the lease cilium-l2announce-${NAMESPACE}-${SERVICE}"
+  fail "no node holds the lease cilium-l2announce-${NAMESPACE}.${SERVICE}"
   finish "LoadBalancer failover" "$LOG_DIR"
 fi
 if kubectl get node "$holder" -o jsonpath='{.metadata.labels}' | grep -q 'node-role.kubernetes.io/control-plane'; then
