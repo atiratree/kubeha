@@ -217,9 +217,11 @@ syntax-check: ## Check the syntax of all playbooks
 	done
 
 .PHONY: lint
-lint: ## Lint the playbooks and YAML files with ansible-lint (install it first, see Readme)
+lint: ## Lint the playbooks and YAML files with ansible-lint and the scripts with shellcheck (install them first, see Readme)
 	@command -v ansible-lint >/dev/null || { echo "ansible-lint is not installed, e.g.: pip install --user ansible-lint"; exit 1; }
+	@command -v shellcheck >/dev/null || { echo "shellcheck is not installed, e.g.: sudo dnf install ShellCheck"; exit 1; }
 	ansible-lint
+	shellcheck $$(git ls-files '*.sh')
 
 .PHONY: help
 help: ## Show this help

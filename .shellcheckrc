@@ -1,0 +1,6 @@
+# shellcheck configuration (make lint): https://github.com/koalaman/shellcheck/wiki/Directive
+# follow "source lib.sh" of the test scripts, relative to the directory of the script
+source-path=SCRIPTDIR
+external-sources=true
+# SC2001: sed 's/^/   /' indents every line of an output, ${var//search/replace} cannot do that as clearly
+disable=SC2001

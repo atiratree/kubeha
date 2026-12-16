@@ -78,3 +78,4 @@ The API server certificates also contain the API server VIP address (`apiServer.
 - `make syntax-check` checks the syntax of all playbooks.
 - `make lint` lints the playbooks and YAML files with [ansible-lint](https://ansible.readthedocs.io/projects/lint/) (configuration in `.ansible-lint`).
   ansible-lint is not packaged in Fedora, install it e.g. with `pip install --user ansible-lint`.
+  The shell scripts are checked with [ShellCheck](https://www.shellcheck.net) (`sudo dnf install ShellCheck`, configuration in `.shellcheckrc`).

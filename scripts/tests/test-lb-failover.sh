@@ -23,7 +23,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 IMAGE="${IMAGE:-docker.io/library/busybox:latest}"
 FAILOVER_TIMEOUT="${TIMEOUT:-60}"
 SHUTDOWN="${SHUTDOWN:-shutdown}"
-SERVICE=test
+SERVICE="test"
 NAMESPACE=""
 LOG_DIR=$(mktemp -d -t kubeha-lb-failover-XXXXX)
 stopped_vm=""
