@@ -10,7 +10,7 @@ Common commands are available as `make` targets, run `make help` to list them wi
 
 $\color{RedOrange}{Tested\ with\ Fedora\ 45\ guest\ VMs.}$
 
-1. Install ansible requirements: `make requirements`
+1. Install the requirements of the lab host (Fedora packages with `sudo dnf`, e.g. Ansible, age, Helm and the `kubectl` of the cluster version, the Ansible collections and ansible-lint): `make requirements`
 2. Copy the `hosts.example` file into the `hosts` file.
 3. Create `kubeha` network with `make create-libvirt-network`
 4. Prepare the base VM
@@ -77,5 +77,5 @@ The API server certificates also contain the API server VIP address (`apiServer.
 
 - `make syntax-check` checks the syntax of all playbooks.
 - `make lint` lints the playbooks and YAML files with [ansible-lint](https://ansible.readthedocs.io/projects/lint/) (configuration in `.ansible-lint`).
-  ansible-lint is not packaged in Fedora, install it e.g. with `pip install --user ansible-lint`.
-  The shell scripts are checked with [ShellCheck](https://www.shellcheck.net) (`sudo dnf install ShellCheck`, configuration in `.shellcheckrc`).
+  ansible-lint is not packaged in Fedora, `make requirements` installs it with `pip install --user`.
+  The shell scripts are checked with [ShellCheck](https://www.shellcheck.net) (configuration in `.shellcheckrc`).

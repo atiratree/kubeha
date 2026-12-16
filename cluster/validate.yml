@@ -133,7 +133,7 @@
             that: lab_host_tools.results | rejectattr('rc', 'equalto', 0) | list | length == 0
             fail_msg: >-
               cni_plugin cilium needs {{ lab_host_tools.results | rejectattr('rc', 'equalto', 0) | map(attribute='item') | join(' and ') }}
-              on the lab host (helm: sudo dnf install helm, kubectl: the kubernetes-client package of the Kubernetes version of the cluster)
+              on the lab host (make requirements: helm and the kubectl of the Kubernetes version of the cluster)
             quiet: true
         - name: Check the Cilium versions
           ansible.builtin.assert:

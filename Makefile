@@ -41,6 +41,15 @@ override ANSIBLE_ARGS := -e @$(VERSIONS) $(ANSIBLE_ARGS)
 endif
 # active profile: PROFILE, the file profile or profile in vars.yaml
 ACTIVE_PROFILE := $(or $(PROFILE),$(shell sed -n 's/^profile:[[:space:]]*["'"'"']\{0,1\}\([a-zA-Z0-9_-]*\).*/\1/p' vars.yaml))
+# packages of the lab host (Fedora), installed by make requirements:
+# - ansible, age (secrets), helm (advanced profile)
+# - kubectl of the Kubernetes minor version of the cluster (k8s_install_minor_version in vars.yaml). The versioned package
+#   replaces kubernetes-client or the package of another minor version (--allowerasing, dnf shows the swap)
+# - libvirt-client and python3-libvirt (VMs, community.libvirt), git-core, bind-utils and openssh-clients (scripts)
+# - ShellCheck (make lint, ansible-lint is installed with pip, it is not packaged in Fedora)
+K8S_MINOR_VERSION := $(shell sed -n 's/^k8s_install_minor_version:[[:space:]]*["'"'"']\{0,1\}\([0-9.]*\).*/\1/p' vars.yaml)
+LAB_PACKAGES := ansible age helm kubernetes$(K8S_MINOR_VERSION)-client libvirt-client python3-libvirt git-core bind-utils \
+	openssh-clients ShellCheck
 
 .DEFAULT_GOAL := help
 
@@ -66,8 +75,10 @@ endef
 ##@ Setup
 
 .PHONY: requirements
-requirements: ## Install ansible requirements
+requirements: ## Install the requirements of the lab host: Fedora packages (sudo dnf), ansible collections, ansible-lint
+	sudo dnf install --allowerasing $(LAB_PACKAGES)
 	ansible-galaxy collection install -r requirements.yml
+	python3 -m pip install --user ansible-lint
 
 .PHONY: create-libvirt-network
 create-libvirt-network: ## Create the kubeha libvirt network
@@ -218,8 +229,8 @@ syntax-check: ## Check the syntax of all playbooks
 
 .PHONY: lint
 lint: ## Lint the playbooks and YAML files with ansible-lint and the scripts with shellcheck (install them first, see Readme)
-	@command -v ansible-lint >/dev/null || { echo "ansible-lint is not installed, e.g.: pip install --user ansible-lint"; exit 1; }
-	@command -v shellcheck >/dev/null || { echo "shellcheck is not installed, e.g.: sudo dnf install ShellCheck"; exit 1; }
+	@command -v ansible-lint >/dev/null || { echo "ansible-lint is not installed: make requirements"; exit 1; }
+	@command -v shellcheck >/dev/null || { echo "shellcheck is not installed: make requirements"; exit 1; }
 	ansible-lint
 	shellcheck $$(git ls-files '*.sh')
 

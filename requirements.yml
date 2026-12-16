@@ -3,6 +3,8 @@ collections:
   - name: community.general
   - name: community.libvirt
   - name: ansible.posix
+  # SSH keys of the VMs (base/base-vm-start.yml)
+  - name: community.crypto
   # Helm v4 support and the fix for OCI charts with Helm 4.2.1
   - name: kubernetes.core
     version: ">=6.6.0"
