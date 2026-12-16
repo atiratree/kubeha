@@ -24,7 +24,9 @@ $\color{RedOrange}{Tested\ with\ Fedora\ 45\ guest\ VMs.}$
 6. Insert the VM names into the `hosts` file.
 7. Start all the VMs and fill in their generated IP addresses into the `hosts` file with `make update-hosts`
 8. Optionally regenerate ssh host keys in all the VMs: `make regenerate-host-keys`. Then remove the stale entries from `~/.ssh/known_hosts` (`ssh-keygen -R ${VM_IP}`) and run the next command with `ANSIBLE_HOST_KEY_CHECKING=False` (e.g. `make install-dns ANSIBLE_HOST_KEY_CHECKING=False`) to add the new host keys and avoid `Host key verification failed.`
-9. For the advanced profile (Cilium) install Helm on the lab host: `sudo dnf install helm`. The Cilium playbooks run Helm and `kubectl` there, not on the nodes.
+9. Create the secrets of the cluster (encrypted with SOPS and age, see [Secrets](docs/secrets.md)):
+   1. `make init-secrets` creates the age key and the secrets file with the VRRP password of keepalived.
+   2. Only for the advanced profile with a private workloads repository (`workloads_repo_url` in `profiles/advanced.yaml`): create a fine-grained GitHub token with read-only access to its contents (see [Workloads Repository](docs/gitops.md#workloads-repository)) and add it with `make edit-secrets` as the line `workloads_repo_token: <token>`. `make validate` (next step) stops when the repository cannot be read without it, Argo CD reads the repository with it.
 10. Inspect vars.yaml (variables of all clusters, e.g. `k8s_install_minor_version`, and `profile`, the profile of the cluster: `basic` with Flannel or `advanced` with Cilium) and the selected profile in `profiles/` for any customization and check them together with the `hosts` file: `make validate`. The install and upgrade playbooks also run these checks first.
 11. Install the DNS servers: `make install-dns`
 12. Install the cluster: `make install-cluster`. This also installs the pod network (see [Pod Network](docs/pod-network.md)) and, with the advanced profile, Argo CD (see [GitOps](docs/gitops.md): the revision in `gitops_revision` must be pushed).

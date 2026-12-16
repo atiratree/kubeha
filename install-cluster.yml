@@ -167,8 +167,12 @@
     vrrp_instance_state: "{% if inventory_hostname == groups.masters[0] %}MASTER{% else %}BACKUP{% endif %}" # initially always make the master-1 the MASTER
     vrrp_instance_priority: "101" # same priority for MASTER and BACKUP, so they do not switch back
     vrrp_instance_vip_address: "{{ hostvars['api-kube']['ansible_host'] }}"
-    vrrp_instance_password: "{{ lookup('password', 'auth/vrrp_password', length=8) }}"
+    # from the secrets of the cluster (secrets/<cluster_name>.sops.yaml), see docs/secrets.md
+    vrrp_instance_password: "{{ secrets.vrrp_instance_password }}"
+    kubeha_dir: "{{ playbook_dir }}"
   tasks:
+    - name: Load the secrets of the cluster
+      ansible.builtin.import_tasks: cluster/sops/load-secrets.yml
     - name: Test DNS resolution
       ansible.builtin.command: "nslookup {{ item }}.kubeha.knet"
       register: testdnsresolution
@@ -256,6 +260,7 @@
         dest: "/etc/keepalived/keepalived.conf"
         # contains the VRRP password
         mode: "0600"
+        no_log: true
         # https://github.com/kubernetes/kubeadm/blob/main/docs/ha-considerations.md#keepalived-configuration
         # https://keepalived.readthedocs.io/en/latest/configuration_synopsis.html
         content: |

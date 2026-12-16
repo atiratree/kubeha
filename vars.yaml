@@ -38,6 +38,11 @@ cluster_name: on-prem-a
 topology_region: on-prem
 topology_zone: "{{ cluster_name }}"
 
+# secrets of the cluster (VRRP password, workloads repository token): secrets/<cluster_name>.sops.yaml, encrypted with SOPS
+# and the age key auth/age.key, created by make init-secrets, see docs/secrets.md
+# SOPS release downloaded to .bin/ (e.g. "v3.13.3", https://github.com/getsops/sops/releases) or "latest"
+sops_version: "latest"
+
 # kernel parameter minimums of the master and worker nodes: only raised when the current value is lower
 # (same values as Kubespray, aligned with the OpenShift Node Tuning Operator and kops)
 sysctl_minimum_values:

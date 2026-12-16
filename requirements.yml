@@ -5,6 +5,8 @@ collections:
   - name: ansible.posix
   # SSH keys of the VMs (base/base-vm-start.yml)
   - name: community.crypto
+  # secrets of the cluster (cluster/sops), see docs/secrets.md
+  - name: community.sops
   # Helm v4 support and the fix for OCI charts with Helm 4.2.1
   - name: kubernetes.core
     version: ">=6.6.0"

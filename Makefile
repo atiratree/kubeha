@@ -42,7 +42,7 @@ endif
 # active profile: PROFILE, the file profile or profile in vars.yaml
 ACTIVE_PROFILE := $(or $(PROFILE),$(shell sed -n 's/^profile:[[:space:]]*["'"'"']\{0,1\}\([a-zA-Z0-9_-]*\).*/\1/p' vars.yaml))
 # packages of the lab host (Fedora), installed by make requirements:
-# - ansible, age (secrets), helm (advanced profile)
+# - ansible, age (secrets, SOPS itself is downloaded by make init-secrets), helm (advanced profile)
 # - kubectl of the Kubernetes minor version of the cluster (k8s_install_minor_version in vars.yaml). The versioned package
 #   replaces kubernetes-client or the package of another minor version (--allowerasing, dnf shows the swap)
 # - libvirt-client and python3-libvirt (VMs, community.libvirt), git-core, bind-utils and openssh-clients (scripts)
@@ -50,6 +50,8 @@ ACTIVE_PROFILE := $(or $(PROFILE),$(shell sed -n 's/^profile:[[:space:]]*["'"'"'
 K8S_MINOR_VERSION := $(shell sed -n 's/^k8s_install_minor_version:[[:space:]]*["'"'"']\{0,1\}\([0-9.]*\).*/\1/p' vars.yaml)
 LAB_PACKAGES := ansible age helm kubernetes$(K8S_MINOR_VERSION)-client libvirt-client python3-libvirt git-core bind-utils \
 	openssh-clients ShellCheck
+# name of the cluster (cluster_name in the active profile or in vars.yaml), names its secrets file
+CLUSTER_NAME := $(or $(shell sed -n 's/^cluster_name:[[:space:]]*["'"'"']\{0,1\}\([a-z0-9-]*\).*/\1/p' profiles/$(ACTIVE_PROFILE).yaml 2>/dev/null),$(shell sed -n 's/^cluster_name:[[:space:]]*["'"'"']\{0,1\}\([a-z0-9-]*\).*/\1/p' vars.yaml))
 
 .DEFAULT_GOAL := help
 
@@ -107,6 +109,15 @@ regenerate-host-keys: ## Regenerate ssh host keys in the dns, master and worker 
 .PHONY: validate
 validate: ## Check the hosts file, vars.yaml and the profile (also done at the start of the install and upgrade playbooks)
 	$(ANSIBLE_PLAYBOOK) cluster/validate.yml $(ANSIBLE_ARGS)
+
+.PHONY: init-secrets
+init-secrets: ## Create or complete the encrypted secrets of the cluster (SOPS with age), see docs/secrets.md
+	$(ANSIBLE_PLAYBOOK) cluster/sops/init-secrets.yml $(ANSIBLE_ARGS)
+
+.PHONY: edit-secrets
+edit-secrets: ## Edit the encrypted secrets of the cluster with $$EDITOR (make init-secrets first)
+	@test -x .bin/sops || { echo "SOPS is missing: run make init-secrets" >&2; exit 1; }
+	SOPS_AGE_KEY_FILE=auth/age.key .bin/sops --config .sops.yaml edit secrets/$(CLUSTER_NAME).sops.yaml
 
 ##@ Installation
 

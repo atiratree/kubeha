@@ -39,6 +39,6 @@ argocd_chart_version: "10.20.12"
 gitops_repo_url: https://github.com/atiratree/kubeha.git
 gitops_revision: main
 # repository with the deployments of applications (clusters/<cluster_name>/<namespace>), an https:// URL, empty for none.
-# A private repository needs a read-only access token in auth/workloads-repo-token (not in git), see docs/gitops.md
+# A private repository needs a read-only access token (workloads_repo_token in the secrets of the cluster), see docs/gitops.md
 workloads_repo_url: https://github.com/atiratree/miranda.git
 workloads_revision: main

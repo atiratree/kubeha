@@ -83,7 +83,7 @@ The repository contains only manifests, no `Application` objects, so it cannot c
 **Private repository**: Argo CD reads it over HTTPS with a fine-grained personal access token.
 
 1. GitHub, Settings → Developer settings → Fine-grained tokens: repository access only to the workloads repository, permission *Contents: Read-only*, an expiry date.
-2. Put the token into `auth/workloads-repo-token` (not in git): `install -m 600 /dev/stdin auth/workloads-repo-token` and paste it, then Ctrl-D.
+2. Add it to the encrypted secrets of the cluster as `workloads_repo_token` with `make edit-secrets` (see [Secrets](secrets.md)).
 3. `make install-argocd` (or the installation) creates the repository credential ([cluster/gitops/templates/argocd-workloads-repository-secret.yaml.j2](../cluster/gitops/templates/argocd-workloads-repository-secret.yaml.j2)). A new token is applied the same way.
 
-`make validate` stops when the repository cannot be read without credentials and `auth/workloads-repo-token` is missing. The token will move into the encrypted secrets file with the secrets of the cluster.
+`make validate` stops when the repository cannot be read without credentials and the secrets have no `workloads_repo_token`.

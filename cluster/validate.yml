@@ -13,6 +13,7 @@
     node_cidr_mask_size: 24
     cluster_hosts: "{{ groups['dns'] | default([]) + groups['api'] | default([]) + groups['masters'] | default([]) + groups['workers'] | default([]) }}"
     lb_ip_pool_file: "{{ (playbook_dir ~ '/../gitops/platform/cilium-lb/overlays/' ~ cluster_name ~ '/ip-pool.yaml') | realpath }}"
+    kubeha_dir: "{{ (playbook_dir ~ '/..') | realpath }}"
   tasks:
   # inventory
     - name: Check that there are masters
@@ -82,7 +83,8 @@
         that:
           - k8s_install_minor_version is match('^1\.[0-9]+$')
           - k8s_upgrade_version is match('^1\.[0-9]+\.[0-9]+$')
-        fail_msg: "k8s_install_minor_version must look like 1.37, k8s_upgrade_version like 1.37.3"
+          - sops_version == 'latest' or sops_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+        fail_msg: "k8s_install_minor_version must look like 1.37, k8s_upgrade_version like 1.37.3, sops_version like v3.13.3 or latest"
         quiet: true
     # the variables of Flannel are only in profiles/basic.yaml
     - name: Check the Flannel variables
@@ -169,6 +171,15 @@
           - sysctl_minimum_values.values() | map('type_debug') | unique == ['int']
         fail_msg: "sysctl_minimum_values must map kernel parameters to numbers"
         quiet: true
+  # secrets (every profile: the VRRP password of keepalived)
+    - name: Load the secrets of the cluster
+      ansible.builtin.import_tasks: sops/load-secrets.yml
+    - name: Check that the secrets contain the VRRP password
+      ansible.builtin.assert:
+        that: secrets.vrrp_instance_password | default('') | length > 0
+        fail_msg: "{{ secrets_file }} has no vrrp_instance_password: run make init-secrets"
+        quiet: true
+      no_log: true
     - name: Check that gitops_enabled is a boolean
       ansible.builtin.assert:
         that: gitops_enabled is boolean
@@ -221,13 +232,13 @@
           changed_when: false
           failed_when: false
           check_mode: false
-          when: workloads_repo_url | length > 0 and not (playbook_dir ~ '/../auth/workloads-repo-token') is file
+          when: workloads_repo_url | length > 0 and secrets.workloads_repo_token | default('') | length == 0
         - name: Check that a private workloads repository has a token
           ansible.builtin.assert:
             that: workloads_repo_anonymous is skipped or workloads_repo_anonymous.rc == 0
             fail_msg: >-
-              {{ workloads_repo_url }} cannot be read without credentials: put a fine-grained access token (read-only
-              contents of the repository) into auth/workloads-repo-token, see docs/gitops.md
+              {{ workloads_repo_url }} cannot be read without credentials: add a fine-grained access token (read-only
+              contents of the repository) as workloads_repo_token to {{ secrets_file }} (make edit-secrets), see docs/gitops.md
             quiet: true
         # Ansible runs from the working copy, Argo CD reads gitops/ from the remote: both must be the same
         # git ls-remote has no module (ansible.builtin.git clones or updates a repository)

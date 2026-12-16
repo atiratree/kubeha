@@ -18,8 +18,9 @@
     argocd_chart_repo: https://argoproj.github.io/argo-helm
     # auth/kubeconfig, during cluster/install.yml its temporary copy (set there with set_fact, which takes precedence)
     lab_kubeconfig: "{{ playbook_dir }}/../../auth/kubeconfig"
-    # token of a private workloads repository (not in git), see docs/gitops.md
-    workloads_repo_token_file: "{{ playbook_dir }}/../../auth/workloads-repo-token"
+    kubeha_dir: "{{ (playbook_dir ~ '/../..') | realpath }}"
+    # token of a private workloads repository, from the secrets of the cluster (see docs/gitops.md and docs/secrets.md)
+    workloads_repo_token: "{{ secrets.workloads_repo_token | default('') }}"
     # copy of the generated password of the admin account (not in git), see docs/gitops.md
     argocd_admin_password_file: "{{ playbook_dir }}/../../auth/argocd-admin-password"
   environment:
@@ -77,17 +78,17 @@
             mode: "0600"
           no_log: true
           when: argocd_initial_password.stdout | length > 0
+        - name: Load the secrets of the cluster
+          ansible.builtin.import_tasks: ../sops/load-secrets.yml
         # before the root application, so that the ApplicationSet can read the repository at its first sync
         - name: Apply the credential of the workloads repository
-          vars:
-            workloads_repo_token: "{{ lookup('ansible.builtin.file', workloads_repo_token_file) }}"
           ansible.builtin.command:
             cmd: kubectl apply -f -
             stdin: "{{ lookup('ansible.builtin.template', 'templates/argocd-workloads-repository-secret.yaml.j2') }}"
           register: argocd_workloads_secret_apply
           changed_when: argocd_workloads_secret_apply.stdout is search('created|configured')
           no_log: true
-          when: workloads_repo_url | length > 0 and workloads_repo_token_file is file
+          when: workloads_repo_url | length > 0 and workloads_repo_token | length > 0
         - name: Apply the bootstrap project and the root application
           ansible.builtin.command:
             cmd: kubectl apply -f -
